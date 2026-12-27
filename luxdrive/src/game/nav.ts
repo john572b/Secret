@@ -84,27 +84,29 @@ export class Nav {
   route(E0: number, N0: number, E1: number, N1: number, free: boolean, hd?: number): Route | null {
     const s = this.nearest(E0, N0, true, 3000), g = this.nearest(E1, N1, true, 3000); if (!s || !g) return null;
     const dist = new Float64Array(this.n).fill(Infinity), prev = new Int32Array(this.n).fill(-1), done = new Uint8Array(this.n), H = new Heap(), gx = g.E - this.X0, gy = g.N - this.Y0, VM = SPEED[0];
-    const ok = (e: number, fwd: boolean) => free || ((fwd || !(this.flg[e] & F.ONEWAY)) && !(this.flg[e] & F.RESTRICTED));
-    const cost = (e: number) => this.len[e] / 10 / Math.min(SPEED[this.cls[e]], this.spd[e] / 3.6 * 0.95) * (this.flg[e] & F.UNPAVED ? 1.6 : 1) + 1.2, h = (v: number) => Math.hypot(this.nx[v] - gx, this.ny[v] - gy) / VM;
+    const ok = (e: number, fwd: boolean) => free || fwd || !(this.flg[e] & F.ONEWAY);
+    const cost = (e: number) => this.len[e] / 10 / Math.min(SPEED[this.cls[e]], this.spd[e] / 3.6 * 0.95) * (this.flg[e] & F.UNPAVED ? 1.6 : 1) + 1.2 + (!free && this.flg[e] & F.RESTRICTED ? 300 : 0), h = (v: number) => Math.hypot(this.nx[v] - gx, this.ny[v] - gy) / VM;
     const turn = (fwd: boolean) => (hd === undefined ? 0 : Math.cos(hd - s.hd) * (fwd ? 1 : -1) < 0 ? 25 : 0);
     if (ok(s.e, true) || true) { const v = this.B[s.e]; dist[v] = cost(s.e) * (1 - s.t) + turn(true) + (ok(s.e, true) ? 0 : 400); prev[v] = s.e; H.push(dist[v] + h(v), v); }
     if (ok(s.e, false)) { const v = this.A[s.e], c = cost(s.e) * s.t + turn(false); if (c < dist[v]) { dist[v] = c; prev[v] = s.e; H.push(c + h(v), v); } }
-    const ga = this.A[g.e], gb = this.B[g.e], ca = ok(g.e, true) ? cost(g.e) * g.t : Infinity, cb = ok(g.e, false) ? cost(g.e) * (1 - g.t) : Infinity; let best = Infinity, end = -1;
+    const ga = this.A[g.e], gb = this.B[g.e], ca = ok(g.e, true) ? cost(g.e) * g.t : Infinity, cb = ok(g.e, false) ? cost(g.e) * (1 - g.t) : Infinity; let best = Infinity, end = -1, gf = true;
     while (H.size) {
       const v = H.pop(); if (done[v]) continue; done[v] = 1; if (dist[v] + h(v) > best) break;
-      if (v === ga && dist[v] + ca < best) { best = dist[v] + ca; end = v; } if (v === gb && dist[v] + cb < best) { best = dist[v] + cb; end = v; }
+      if (v === ga && dist[v] + ca < best) { best = dist[v] + ca; end = v; gf = true; } if (v === gb && dist[v] + cb < best) { best = dist[v] + cb; end = v; gf = false; }
       for (let k = this.adjO[v]; k < this.adjO[v + 1]; k++) { const e = this.adjE[k], fwd = this.A[e] === v; if (!ok(e, fwd)) continue; const u = fwd ? this.B[e] : this.A[e], c = dist[v] + cost(e); if (c < dist[u]) { dist[u] = c; prev[u] = e; H.push(c + h(u), u); } }
     }
-    if (end < 0) return null;
-    const chain: [number, boolean][] = []; let v = end;
-    while (true) { const e = prev[v], fwd = this.B[e] === v, u = fwd ? this.A[e] : this.B[e]; chain.push([e, fwd]); if (e === s.e && (chain.length > 1 || prev[u] < 0 || dist[u] >= dist[v])) break; if (prev[u] < 0 || chain.length > 20000) break; v = u; }
-    chain.reverse();
+    // départ et arrivée sur la même voie : trajet direct si le sens le permet
+    const df = g.t >= s.t, dc = s.e === g.e && ok(s.e, df) ? cost(s.e) * Math.abs(g.t - s.t) + turn(df) : Infinity, direct = dc <= best && dc < Infinity; if (direct) best = dc;
+    if (end < 0 && !direct) return null;
+    const chain: [number, boolean][] = direct ? [[s.e, df]] : []; let v = end;
+    while (!direct) { const e = prev[v], fwd = this.B[e] === v, u = fwd ? this.A[e] : this.B[e]; chain.push([e, fwd]); if (e === s.e && (chain.length > 1 || prev[u] < 0 || dist[u] >= dist[v])) break; if (prev[u] < 0 || chain.length > 20000) break; v = u; }
+    chain.reverse(); if (!direct) chain.push([g.e, gf]); // dernier tronçon, du carrefour au point visé
     const pts: number[] = [s.E, s.N], steps: Step[] = []; let len = 0;
     const add = (x: number, y: number) => { const n = pts.length, d = Math.hypot(x - pts[n - 2], y - pts[n - 1]); if (d > 0.3) { len += d; pts.push(x, y); } };
     let lastRound = false;
     chain.forEach(([e, fwd], ci) => {
-      const n0 = pts.length, a = this.off[e], b = this.off[e + 1], ids = Array.from({ length: b - a }, (_, i) => (fwd ? a + i : b - 1 - i)), skip = ci === 0 ? (fwd ? s.t : 1 - s.t) * (b - a - 1) : -1, s0 = len;
-      ids.forEach((q, i) => { if (i > skip) add(this.X0 + this.pts[q * 3], this.Y0 + this.pts[q * 3 + 1]); });
+      const n0 = pts.length, a = this.off[e], b = this.off[e + 1], ids = Array.from({ length: b - a }, (_, i) => (fwd ? a + i : b - 1 - i)), skip = ci === 0 ? (fwd ? s.t : 1 - s.t) * (b - a - 1) : -1, stop = ci === chain.length - 1 ? (fwd ? g.t : 1 - g.t) * (b - a - 1) : Infinity, s0 = len;
+      ids.forEach((q, i) => { if (i > skip && i < stop) add(this.X0 + this.pts[q * 3], this.Y0 + this.pts[q * 3 + 1]); });
       const round = (this.flg[e] & F.ROUNDABOUT) !== 0;
       if (ci && n0 >= 4 && pts.length > n0) {
         const [pe] = chain[ci - 1], h0 = Math.atan2(pts[n0 - 2] - pts[n0 - 4], pts[n0 - 1] - pts[n0 - 3]), h1 = Math.atan2(pts[n0] - pts[n0 - 2], pts[n0 + 1] - pts[n0 - 1]); let d = h1 - h0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -115,8 +117,7 @@ export class Nav {
       }
       lastRound = round;
     });
-    // coupe la dernière arête au point visé, puis y termine
-    let cut = pts.length, bd = Infinity; for (let i = pts.length - 2; i >= Math.max(0, pts.length - 400); i -= 2) { const d = (pts[i] - g.E) ** 2 + (pts[i + 1] - g.N) ** 2; if (d < bd) { bd = d; cut = i + 2; } } pts.length = cut; pts.push(g.E, g.N);
+    pts.push(g.E, g.N);
     const P = new Float64Array(pts), S = new Float64Array(P.length / 2); for (let i = 1; i < S.length; i++) S[i] = S[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
     return { pts: P, s: S, steps, len: S[S.length - 1], time: best };
   }

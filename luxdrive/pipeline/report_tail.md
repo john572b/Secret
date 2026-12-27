@@ -22,5 +22,5 @@ Mesurées sur la machine de développement, qui n'a **pas de carte graphique**.
 - **Trafic** : il ne gère pas les priorités à droite et reste dans les 500 m autour du joueur.
 - **Arbres** : hauteur et densité viennent du LiDAR, la position exacte et l'essence sont simulées.
 - **Rail** : voies affichées, sans train ni passage à niveau animé.
-- **Frontière** : les routes s'arrêtent au territoire national. Le relief étranger sert d'horizon.
+- **Frontière** : les routes s'arrêtent au territoire national. Quelques rues étrangères des tuiles frontalières sont isolées : le GPS n'y propose pas d'itinéraire. Le relief étranger sert d'horizon.
 - **Matériel non testé** : manettes, volants, téléphones réels, Firefox et Safari.

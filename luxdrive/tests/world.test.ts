@@ -39,6 +39,18 @@ test('recherche et itinéraires', { skip }, async () => {
   const r = nav.route(65680, 62480, 98900, 97750, false)!; assert.ok(r.len > 45e3 && r.len < 75e3, `${r.len}`); // chaque segment suit une voie réelle : son milieu est sur le réseau
   for (let i = 1; i < r.s.length; i++) { const d = nav.nearest((r.pts[i * 2] + r.pts[i * 2 - 2]) / 2, (r.pts[i * 2 + 1] + r.pts[i * 2 - 1]) / 2, true, 60, true)?.d ?? 99; assert.ok(d < 4, `écart de ${d} m au point ${i}`); }
 });
+test('itinéraires tirés au sort : continus, sur le réseau, dans le bon sens, arrivée exacte', { skip }, async () => {
+  const nav = new Nav(); await nav.load(WORLD + '/', manifest()); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = () => { while (true) { const q = nav.nearest(49000 + rnd() * 57000, 57000 + rnd() * 82000, false, 400); if (q) return q; } };
+  // l'arrivée est sur l'autre chaussée de l'A13 : il faut aller faire demi-tour, pas s'arrêter en face
+  const far = nav.route(89953, 63071, 91500, 61960, false, 2.72)!; assert.ok(far.len > 5000, `demi-tour oublié : ${far.len.toFixed(0)} m`);
+  const same = pick(), short = nav.route(same.E, same.N, same.E + 6, same.N + 6, true)!; assert.ok(short.len < 60, `${short.len}`);
+  const all = [far]; let none = 0; for (let k = 0; k < 60; k++) { const a = pick(), near = k % 2, b = near ? nav.nearest(a.E + rnd() * 3000 - 1500, a.N + rnd() * 3000 - 1500, false, 1500) ?? pick() : pick(), r = nav.route(a.E, a.N, b.E, b.N, false); if (!r) { if (nav.route(a.E, a.N, b.E, b.N, true)) none++; continue; } // sans solution même en mode libre : rue étrangère isolée des tuiles frontalières
+    const n = r.s.length; assert.ok(Math.hypot(r.pts[n * 2 - 2] - b.E, r.pts[n * 2 - 1] - b.N) < 0.5, 'arrivée exacte'); all.push(r); }
+  assert.ok(none <= 1,  `${none} trajets sans solution`); let seg = 0, wrong = 0;
+  for (const r of all) { for (const q of r.steps) assert.ok(q.s <= r.len + 1, `manœuvre à ${q.s.toFixed(0)} m sur ${r.len.toFixed(0)} m`);
+    for (let i = 1; i < r.s.length; i++) { const dx = r.pts[i * 2] - r.pts[i * 2 - 2], dy = r.pts[i * 2 + 1] - r.pts[i * 2 - 1], L = Math.hypot(dx, dy); if (L < 3) continue; const q = nav.nearest(r.pts[i * 2 - 2] + dx / 2, r.pts[i * 2 - 1] + dy / 2, true, 60, true); assert.ok(q && q.d < 4, `hors réseau de ${q?.d} m`); seg++; if (nav.flg[q.e] & F.ONEWAY && q.d < 0.5 && (Math.sin(q.hd) * dx + Math.cos(q.hd) * dy) / L < -0.9) wrong++; } }
+  assert.equal(wrong, 0, `${wrong} segments à contresens sur ${seg}`); console.log(`    ${all.length} trajets, ${seg} segments, ${none} sans solution`);
+});
 test('traversée du pays : de Troisvierges à Schengen, sans interruption', { skip, timeout: 240000 }, async () => {
   const nav = new Nav(); await nav.load(WORLD + '/', manifest()); const m = manifest(), W = new World(), held = new Map<string, Region>();
   const a = nav.search('Troisvierges', 0, 0)[0], b = nav.search('Schengen', 0, 0)[0], r = nav.route(a.E, a.N, b.E, b.N, false)!; assert.ok(r.len > 90e3, `${r.len}`);
