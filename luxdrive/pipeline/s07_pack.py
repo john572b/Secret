@@ -170,12 +170,19 @@ def region(r):
     im = Image.open(WORK / "ortho" / f"{rx}_{ry}.jpg")
     tex, tb = [], []
     at = 0
-    a = np.asarray(im)
+    a = np.asarray(im).copy()
+    # hors des prises de vue (blanc ou noir) : prairie neutre au lieu d'un aplat
+    sm = a.min(-1); void = ((sm >= 249) | (a.max(-1) <= 6))
+    if void.any():
+        from scipy.ndimage import binary_opening, binary_dilation
+        void = binary_dilation(binary_opening(void, iterations=3), iterations=5)
+        rng = np.random.default_rng(rx * 100 + ry)
+        n = np.asarray(Image.fromarray((rng.random((52, 52)) * 255).astype(np.uint8)).resize((2048, 2048), Image.BICUBIC)).astype(np.float32)[..., None] / 255 - 0.5
+        g = np.clip(np.array([104, 118, 76]) * (1 + 0.45 * n) + rng.normal(0, 4, (2048, 2048, 1)), 0, 255).astype(np.uint8)
+        a = np.where(void[..., None], g, a); im = Image.fromarray(a)
     for ty in range(TPR):
         for tx in range(TPR):
             c = im.crop((tx * 256, (TPR - 1 - ty) * 256, tx * 256 + 256, (TPR - ty) * 256))
-            if np.asarray(c).max() < 8:
-                tex.append([0, 0]); continue
             f = io.BytesIO(); c.save(f, "WEBP", quality=52, method=6)
             d = f.getvalue(); tex.append([at, len(d)]); tb.append(d); at += len(d)
     hd.update(v=1, gz=len(gz), arrays=bk.idx, tex=tex)
@@ -201,7 +208,7 @@ def national():
     out["far"] = write("far", gzip.compress(planes(grid_residual(np.round(far * 10).astype(np.int64))).tobytes(), 9, mtime=0), "bin")
     out["farGrid"] = j
     nat = Image.open(WORK / "ortho16.png"); a = np.asarray(nat).astype(np.float32)
-    valid = a.sum(-1) > 12
+    valid = (a.max(-1) > 6) & (a.min(-1) < 249)
     mean = a[valid].mean(0)
     pad = (X0 - j["x0"]) // 32
     small = nat.resize((nat.width // 2, nat.height // 2), Image.BOX)

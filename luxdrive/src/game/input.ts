@@ -1,7 +1,7 @@
 // Clavier (AZERTY/QWERTZ/QWERTY via codes physiques), manette, volant et tactile.
 import type { Input } from '../core/vehicle.ts';
 export type Action = 'kThrottle' | 'kBrake' | 'kLeft' | 'kRight' | 'kHand' | 'kCam' | 'kLights' | 'kReset' | 'kMap' | 'kBL' | 'kBR' | 'kHorn' | 'kPause';
-export const DEFAULTS: Record<Action, string[]> = { kThrottle: ['ArrowUp', 'KeyW'], kBrake: ['ArrowDown', 'KeyS'], kLeft: ['ArrowLeft', 'KeyA'], kRight: ['ArrowRight', 'KeyD'], kHand: ['Space'], kCam: ['KeyC'], kLights: ['KeyL'], kReset: ['KeyR'], kMap: ['KeyM'], kBL: ['KeyQ'], kBR: ['KeyE'], kHorn: ['KeyH'], kPause: ['Escape'] };
+export const DEFAULTS: Record<Action, string[]> = { kThrottle: ['ArrowUp', 'KeyW'], kBrake: ['ArrowDown', 'KeyS'], kLeft: ['ArrowLeft', 'KeyA'], kRight: ['ArrowRight', 'KeyD'], kHand: ['Space'], kCam: ['KeyC'], kLights: ['KeyL'], kReset: ['KeyR'], kMap: ['KeyM', 'Semicolon'], kBL: ['KeyQ'], kBR: ['KeyE'], kHorn: ['KeyH'], kPause: ['Escape'] };
 
 export class Controls {
   keys: Record<Action, string[]>; down = new Set<string>(); sens = 1; pad = ''; touch = { steer: 0, throttle: 0, brake: 0, hand: false }; enabled = false; look = { x: 0, y: 0 };

@@ -77,6 +77,7 @@ export function groundMaterial(map: T.Texture | null, lc: T.Texture | null, deta
       else if (c == 5.0 || c == 6.0 || c == 7.0 || c == 9.0) { base *= 1.0 + near * (n1.r - 0.5) * 0.5; }
       else if (c == 8.0) { base *= 1.0 + near * (d + (step(0.5, fract(vW.x * 0.5)) - 0.5) * 0.35); }
       else { base = mix(base, base * vec3(0.92, 1.08, 0.8), near * 0.35); base *= 1.0 + near * d * 1.25; }
+      if (c > 3.5 && c < 7.5) base = mix(vec3(lum) * vec3(1.03, 1.0, 0.95), base, 0.45);
       base *= 0.86 + 0.28 * n2.b;
       ` : 'float c = 0.0;'}
       if (water > 0.5) {

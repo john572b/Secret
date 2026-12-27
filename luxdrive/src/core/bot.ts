@@ -18,7 +18,8 @@ export function makePath(pts: number[][], limit: (k: number) => number): Path {
     if (a < i && b > i) {
       const h1 = Math.atan2(P.y[i] - P.y[a], P.x[i] - P.x[a]), h2 = Math.atan2(P.y[b] - P.y[i], P.x[b] - P.x[i]);
       let d = Math.abs(h2 - h1); if (d > Math.PI) d = 2 * Math.PI - d;
-      const R = Math.max(3, Math.min(P.s[b] - P.s[a], 60) / 2 / Math.max(d, 1e-3));
+      // angle franc entre deux longs segments : le virage tient en 14 m, pas sur toute leur longueur
+      const R = Math.max(3, Math.min(P.s[b] - P.s[a], d > 0.6 ? 14 : 60) / 2 / Math.max(d, 1e-3));
       v = Math.min(v, Math.max(2.6, Math.sqrt(2.6 * R)));
       // cassure de pente : limite l'envol
       const g1 = (P.z[i] - P.z[a]) / Math.max(1, P.s[i] - P.s[a]), g2 = (P.z[b] - P.z[i]) / Math.max(1, P.s[b] - P.s[i]);
@@ -32,7 +33,7 @@ export function makePath(pts: number[][], limit: (k: number) => number): Path {
 
 export class Bot {
   readonly P: Path; readonly car: Vehicle;
-  seg = 0; s = 0; err = 0; zr = 0; done = false;
+  seg = 0; s = 0; err = 0; zr = 0; done = false; turns = 0; private rev = 0; private rs = 0; private cool = 0;
   readonly inp: Input = { throttle: 0, brake: 0, steer: 0, handbrake: false, reverse: false };
   constructor(car: Vehicle, P: Path) { this.car = car; this.P = P; }
 
@@ -55,7 +56,19 @@ export class Bot {
     const D = Math.max(2, Math.hypot(tx - E, ty - N)), L = this.car.spec.wheelbase;
     const lim = this.car.spec.steerMax / (1 + (Math.abs(sp) / 17) ** 1.7);
     I.steer = Math.max(-1, Math.min(1, Math.atan(2 * L * Math.sin(a) / D) * 1.15 / lim));
-    const v = Math.min(P.vmax[bs], P.vmax[Math.min(P.n - 1, bs + 1)] + 1), e = v - sp;
+    const nx = Math.min(P.n - 1, bs + 1), v = Math.min(P.vmax[bs], Math.sqrt(P.vmax[nx] ** 2 + 5 * Math.max(0, P.s[nx] - this.s - 1.5))), e = v - sp;
+    I.reverse = false;
+    // épingle plus serrée que le rayon de braquage : manœuvre en marche arrière, comme un conducteur
+    if (this.cool > 0) this.cool--;
+    if (!this.rev && !this.cool && Math.abs(a) > 0.85 && Math.abs(sp) < 4.2 && this.turns < 60) { this.rev = 1; this.rs = 0; this.turns++; }
+    if (this.rev) {
+      this.rs++; I.steer = a > 0 ? -1 : 1;
+      if (sp > 0.25) { I.throttle = 0; I.brake = 1; return I; }
+      I.brake = 0; I.reverse = true; I.throttle = sp < -2.2 ? 0 : 0.5;
+      if (Math.abs(a) < 0.3 || this.rs > 330) { this.rev = 0; this.cool = 150; I.throttle = 0; }
+      return I;
+    }
+    if (sp < -0.2) { I.throttle = 0; I.brake = 1; return I; }
     I.throttle = Math.max(0, Math.min(1, e * 0.5 + 0.12)); I.brake = e < -0.6 ? Math.min(1, -e * 0.22) : 0;
     if (I.brake) I.throttle = 0;
     this.done = this.s > P.s[P.n - 1] - 2.5;

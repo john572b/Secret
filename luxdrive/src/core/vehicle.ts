@@ -18,6 +18,7 @@ export const CARS: Spec[] = [
 
 export interface Wheel { sx: number; sz: number; comp: number; vcomp: number; load: number; spin: number; angle: number; steer: number; ground: boolean; slip: number; surf: number; c: Contact; lat: number }
 export const DT = 1 / 120;
+export const REST = 0.32, SAG = 0.105;                    // débattement au repos, écrasement statique (m)
 
 /** Adhérence relative : 1 bitume, moins sur gravier, herbe et eau. */
 function grip(c: Contact, wet: number): number {
@@ -39,13 +40,13 @@ export class Vehicle {
   onRoad = false; road = -1; roadRegion: World['regions'] extends Map<string, infer G> ? G | null : never = null;
   crash = 0;                                              // impulsion du dernier choc, pour le son
   lost = false;                                           // aucune donnée sous le véhicule
-  private I: V3; private k: number; private rest = 0.32; private travel = 0.24;
+  private I: V3; private k: number; private rest = REST; private travel = 0.24;
 
   constructor(world: World, spec: Spec) {
     this.world = world; this.spec = spec;
     const m = spec.mass, a = spec.len, b = spec.width, c = spec.height * 0.7;
     this.I = [m * (a * a + c * c) / 12, m * (a * a + b * b) / 12 * 1.05, m * (b * b + c * c) / 12 * 1.5];
-    this.k = m * 9.81 / 4 / 0.105;                         // 10,5 cm d'écrasement statique
+    this.k = m * 9.81 / 4 / SAG;
     const x = spec.track / 2, z = spec.wheelbase / 2;
     this.wheels = [[-x, -z], [x, -z], [-x, z], [x, z]].map(([sx, sz]) => ({ sx, sz, comp: 0, vcomp: 0, load: 0, spin: 0, angle: 0, steer: 0, ground: false, slip: 0, surf: 1, c: newContact(), lat: 0 }));
   }
@@ -116,7 +117,7 @@ export class Vehicle {
     };
     this.onRoad = false; this.lost = true;
     let ground = 0;
-    const top = this.rest + S.radius - S.cgH;                  // point d'ancrage au-dessus du centre
+    const top = this.rest + S.radius - S.cgH - SAG;            // point d'ancrage au-dessus du centre
     const comp0 = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       const h = this.wheels[i];

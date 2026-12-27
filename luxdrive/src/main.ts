@@ -41,7 +41,7 @@ const sky = new Sky(scene); sky.weather = opt.weather; sky.speed = opt.flow; if 
 
 let man: Manifest, stream: Stream, props: Props, traffic: Traffic, far: Far | null = null; const nav = new Nav(), snd = new Sound(), ctl = new Controls(opt.keys); ctl.sens = opt.sens; snd.volume = opt.vol;
 let car!: Vehicle, model!: CarModel, mode: 'menu' | 'load' | 'drive' | 'pause' = 'menu', view = 0, lights = 0, blink = 0, route: Route | null = null, rseg = 0, start: [number, number] = opt.at ?? [QUICK[0][1], QUICK[0][2]], startName = '';
-let autopilot: Bot | null = null; const prevP: V3 = [0, 0, 0], prevQ: [number, number, number, number] = [0, 0, 0, 1]; let acc = 0, last = performance.now(), T0 = 0, hudT = 0, mapView: MapView, big: BigMap, fps = 60, pr = 1, tune = 0, simScale = 1, lowT = 0;
+let autopilot: Bot | null = null; const prevP: V3 = [0, 0, 0], prevQ: [number, number, number, number] = [0, 0, 0, 1]; let acc = 0, last = performance.now(), T0 = 0, hudT = 0, mapView: MapView, big: BigMap, fps = 60, pr = 1, tune = 0, ft = 1 / 60, simScale = 1, lowT = 0;
 const hl = [0, 1].map(() => { const l = new T.SpotLight(0xfff0d6, 0, 130, 0.52, 0.55, 1.1); scene.add(l, l.target); return l; });
 
 // ------------------------------------------------------------------ qualité
@@ -55,7 +55,7 @@ function quality(): void {
 function resize(): void { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); if (big) big.dirty = true; }
 addEventListener('resize', resize);
 function adapt(dt: number): void {
-  fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05; if (opt.q !== 'auto' || mode !== 'drive' || (tune += dt) < 2.5) return; tune = 0;
+  ft += (Math.min(dt, 2) - ft) * Math.min(1, 0.05 + dt); fps = 1 / Math.max(ft, 1e-3); if (opt.q !== 'auto' || mode !== 'drive' || (tune += dt) < 2.5) return; tune = 0;
   if (fps < 45) { if (pr > 0.62) { pr = Math.max(0.6, pr - 0.12); resize(); } else if (lvl !== 'low' && (lowT += 1) > 1) { lowT = 0; lvl = lvl === 'high' ? 'medium' : 'low'; const L = LEVEL[lvl]; stream.radius = [...L.r]; props.density = L.d; traffic.target = Math.round(opt.traffic * L.tr); } }
   else if (fps > 57 && pr < Math.min(devicePixelRatio || 1, 1.5)) { pr = Math.min(pr + 0.06, 1.5, devicePixelRatio || 1); resize(); }
 }
@@ -111,6 +111,9 @@ function camera(dt: number, p: T.Vector3, q: T.Quaternion): void {
   const free = clear(p.x, p.z, ct.x, ct.z, p.y + 0.9); if (free < 1) { ct.x = p.x + (ct.x - p.x) * free; ct.z = p.z + (ct.z - p.z) * free; ct.y += (1 - free) * 0.7; arm = Math.min(arm, free); } else arm += (1 - arm) * Math.min(1, dt * 2);
   if (camInit) { cp.copy(ct); camInit = false; } const k = 1 - Math.exp(-dt * 7.5), ky = 1 - Math.exp(-dt * 5); cp.x += (ct.x - cp.x) * k + car.v[0] * dt * (1 - k) * 0.93; cp.z += (ct.z - cp.z) * k + car.v[2] * dt * (1 - k) * 0.93; cp.y += (ct.y - cp.y) * ky;
   if (free < 1) { const g = clear(p.x, p.z, cp.x, cp.z, p.y + 0.9); if (g < 1) { cp.x = p.x + (cp.x - p.x) * g; cp.z = p.z + (cp.z - p.z) * g; } }
+  if (inTunnel()) { // la caméra reste dans le tube
+    for (const k of [1, 0.75, 0.5, 0.3, 0.18]) { const X = p.x + (cp.x - p.x) * k, Z = p.z + (cp.z - p.z) * k, g = stream.world.at(X + stream.OE, stream.ON - Z); if (k < 0.2 || (g && roadAt(g.R, X + stream.OE - g.R.ox, stream.ON - Z - g.R.oy, p.y + 2, hitC, -0.45) && hitC.free)) { cp.x = X; cp.z = Z; break; } } cp.y = Math.min(cp.y, p.y + 2.4);
+  }
   cam.position.copy(cp); cam.up.set(0, 1, 0); cam.lookAt(p.x + Math.sin(a) * 2.4, p.y + 0.72, p.z - Math.cos(a) * 2.4); cam.fov = 58 + Math.min(14, sp * 0.22); floor(0.6); cp.y = Math.max(cp.y, cam.position.y - 0.02);
 }
 let arm = 1;
@@ -123,18 +126,19 @@ function clear(x0: number, z0: number, x1: number, z1: number, y: number): numbe
   }
   return best < 1 ? Math.max(0.22, best - 0.4 / Math.max(1, Math.hypot(dx, dy))) : 1;
 }
-function floor(m: number): void { const E = cam.position.x + stream.OE, N = stream.ON - cam.position.z, g = stream.world.at(E, N); if (!g) return; if (car.roadRegion && hit0.free && view !== 3) return; const z = g.height(E - g.R.ox, N - g.R.oy) + m; if (cam.position.y < z && z - cam.position.y < 30) cam.position.y = z; }
-const hit0 = newHit();
+function floor(m: number): void { const E = cam.position.x + stream.OE, N = stream.ON - cam.position.z, g = stream.world.at(E, N); if (!g) return; if (car.onRoad && car.roadRegion && (car.roadRegion.R.eFlg[car.road] & (F.TUNNEL | F.BRIDGE)) && view !== 3) return; const z = g.height(E - g.R.ox, N - g.R.oy) + m; if (cam.position.y < z && z - cam.position.y < 30) cam.position.y = z; }
+const hit0 = newHit(), hitC = newHit();
+function inTunnel(): boolean { const g = car.roadRegion; return g !== null && car.onRoad && (g.R.eFlg[car.road] & F.TUNNEL) !== 0; }
 
 // ------------------------------------------------------------------ boucle
 const tr = { x: 0, y: 0, h: 0, k: 0 }, pv = new T.Vector3(), qv = new T.Quaternion(), qa = new T.Quaternion(), qb = new T.Quaternion(); let blinkOn = 0, crashS = 0, stuckT = 0;
 function trees(): void { const g = stream.world.at(car.p[0], -car.p[2]); if (!g || car.onRoad) return; const x = car.p[0] - g.R.ox, y = -car.p[2] - g.R.oy, i0 = Math.floor(x / 8), j0 = Math.floor(y / 8); for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) if (i >= 0 && j >= 0 && i < 512 && j < 512 && treeAt(g, i, j, tr) && Math.hypot(tr.x - x, tr.y - y) < 3.5) car.hitCylinder(g.R.ox + tr.x, g.R.oy + tr.y, 0.25 + tr.h * 0.008); }
 function frame(now: number): void {
-  requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); last = now; T0 += dt; adapt(dt);
+  requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now; T0 += dt; adapt(raw);
   if (!stream || !car) return;
   if (mode === 'drive') {
     acc += dt * simScale; const inp = ctl.read(car.speed, dt); car.wet = U.uWet.value; let n = 0;
-    while (acc >= DT && n < 60) { prevP[0] = car.p[0]; prevP[1] = car.p[1]; prevP[2] = car.p[2]; prevQ[0] = car.q[0]; prevQ[1] = car.q[1]; prevQ[2] = car.q[2]; prevQ[3] = car.q[3]; car.step(autopilot && !autopilot.done ? autopilot.update() : inp); if (!(n & 1)) trees(); crashS = Math.max(crashS, car.crash); acc -= DT; n++; } if (n >= 60) acc = 0;
+    while (acc >= DT && n < 60 * simScale) { prevP[0] = car.p[0]; prevP[1] = car.p[1]; prevP[2] = car.p[2]; prevQ[0] = car.q[0]; prevQ[1] = car.q[1]; prevQ[2] = car.q[2]; prevQ[3] = car.q[3]; car.step(autopilot && !autopilot.done ? autopilot.update() : inp); if (!(n & 1)) trees(); crashS = Math.max(crashS, car.crash); acc -= DT; n++; } if (n >= 60 * simScale) acc = 0;
     if (car.lost) { stuckT += dt; if (stuckT > 1.2) { stuckT = 0; toast('border'); const s = snap(car.p[0] - car.v[0], -car.p[2], null, false); if (s) { s.h += Math.PI; put(s); } } } else stuckT = 0;
     const slip = Math.max(...car.wheels.map((w) => (w.ground ? w.slip : 0))), loose = !car.onRoad || (car.roadRegion ? (car.roadRegion.R.eFlg[car.road] & F.UNPAVED) !== 0 : false);
     blinkOn = blink && Math.floor(now / 380) % 2 ? 1 : 0; snd.update(car.rpm, car.throttle, car.speed, slip, loose, sky.rain, view === 1, ctl.held('kHorn'), crashS, blink !== 0 && !!blinkOn, sky.night); crashS = 0;
@@ -147,7 +151,7 @@ function frame(now: number): void {
   syncCar(model, car, stream.OE, stream.ON, P, [qv.x, qv.y, qv.z, qv.w]); camera(dt, pv, qv); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   if (mode === 'drive' || mode === 'pause') traffic.update(mode === 'drive' ? dt : 0, car, props.signals.phase, sky.night, stream.OE, stream.ON);
   sky.update(mode === 'pause' ? 0.0001 : dt, cam.position, pv, stream.OE, stream.ON, renderer); U.uCam.value.copy(cam.position); props.update(cam.position, pv, dt); far?.update(cam.position.x + stream.OE, stream.ON - cam.position.z, stream.OE, stream.ON, stream.far);
-  const on = lights === 1 || (lights === 0 && (sky.night > 0.25 || sky.rain > 0.5 || sky.mist > 0.4 || (hit0.free && car.roadRegion !== null && (car.roadRegion.R.eFlg[hit0.e] & F.TUNNEL) !== 0))); model.head.emissiveIntensity = on ? 4 : 0; model.brakes.emissiveIntensity = car.braking && mode === 'drive' ? 3.4 : on ? 0.7 : 0; model.blinkL.emissiveIntensity = blink < 0 ? blinkOn * 3 : 0; model.blinkR.emissiveIntensity = blink > 0 ? blinkOn * 3 : 0;
+  const on = lights === 1 || (lights === 0 && (sky.night > 0.25 || sky.rain > 0.5 || sky.mist > 0.4 || inTunnel())); model.head.emissiveIntensity = on ? 4 : 0; model.brakes.emissiveIntensity = car.braking && mode === 'drive' ? 3.4 : on ? 0.7 : 0; model.blinkL.emissiveIntensity = blink < 0 ? blinkOn * 3 : 0; model.blinkR.emissiveIntensity = blink > 0 ? blinkOn * 3 : 0;
   hl.forEach((l, i) => { l.intensity = on ? 150 * (0.2 + 0.8 * sky.night) : 0; l.position.set((i ? 0.6 : -0.6), 0.15, -car.spec.len / 2 - 0.05).applyQuaternion(qv).add(pv); l.target.position.set((i ? 1.2 : -0.9), -1.1, -26).applyQuaternion(qv).add(pv); l.target.updateMatrixWorld(); });
   renderer.info.reset(); renderer.render(scene, cam); if ((hudT += dt) > 0.07) { hudT = 0; hud(E, N); } if (!$('mapui').hidden) big.draw(route, { E, N, h: car.heading });
 }
@@ -184,7 +188,7 @@ function pick(E: number, N: number, label?: string): void { const r = nav.neares
 function searchBox(inp: HTMLInputElement, ul: HTMLElement, go: (p: Place) => void): void {
   let L: Place[] = [], sel = -1; const show = () => { L = nav.search(inp.value, big.E, big.N); sel = -1; ul.replaceChildren(...L.map((p, i) => { const li = document.createElement('li'); li.textContent = p.label; if (p.sub) { const s = document.createElement('small'); s.textContent = p.sub; li.append(s); } li.addEventListener('pointerdown', (e) => { e.preventDefault(); take(i); }); return li; })); };
   const take = (i: number) => { const p = L[i]; if (!p) return; inp.value = p.label; ul.replaceChildren(); inp.blur(); go(p); };
-  inp.addEventListener('input', () => { if (/\d/.test(inp.value)) void nav.ensureAddresses().then(show); show(); }); inp.addEventListener('blur', () => setTimeout(() => ul.replaceChildren(), 120));
+  inp.addEventListener('input', () => { if (/\d/.test(inp.value)) void nav.ensureAddresses().then(() => { if (document.activeElement === inp) show(); }); show(); }); inp.addEventListener('blur', () => setTimeout(() => ul.replaceChildren(), 120));
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : L.length - 1) + L.length) % (L.length || 1); [...ul.children].forEach((c, i) => c.classList.toggle('on', i === sel)); } else if (e.key === 'Enter') take(Math.max(0, sel)); else if (e.key === 'Escape') inp.blur(); });
 }
 function sheet(kind: 'set' | 'ctl'): void {
@@ -231,7 +235,7 @@ async function boot(): Promise<void> {
   $('m-map').onclick = openMap; $('b-map').onclick = openMap; $('b-menu').onclick = pause; $('map-x').onclick = closeMap; $('m-set').onclick = () => sheet('set'); $('m-ctl').onclick = () => sheet('ctl'); $('m-fs').onclick = fullscreen; $('sheet').addEventListener('pointerdown', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; }); const [zi, zo] = $('zoom').children; (zi as HTMLElement).onclick = () => big.zoom(1.6); (zo as HTMLElement).onclick = () => big.zoom(1 / 1.6);
   $('p-tp').onclick = () => { if (!big.pin) return; const { E, N } = big.pin; route = null; $('mapui').hidden = true; start = [E, N]; placedAt = [E, N]; void travel(E, N, 'drive'); };
   $('p-rt').onclick = () => { if (!big.pin) return; route = nav.route(car.p[0], -car.p[2], big.pin.E, big.pin.N, opt.free, car.heading); rseg = 0; if (!route) { $('pick-n').textContent = t('noRoute'); return; } big.dirty = true; $('p-cl').hidden = false; mapBack = true; closeMap(); }; $('p-cl').onclick = () => { route = null; big.pin = null; big.dirty = true; $('p-cl').hidden = true; };
-  requestAnimationFrame(frame); await farP; await navP; mapView && (big.dirty = true);
+  requestAnimationFrame(frame); void Promise.all([500, 600].map((w) => document.fonts.load(`${w} 14px "Barlow Semi Condensed"`))).then(() => { big.dirty = true; }); await farP; await navP; mapView && (big.dirty = true);
   searchBox($<HTMLInputElement>('q0'), $('r0'), (p) => choose(p.E, p.N, p.label)); searchBox($<HTMLInputElement>('q1'), $('r1'), (p) => { big.E = p.E; big.N = p.N; big.s = p.rank < 2 ? 0.045 : p.rank < 6 ? 0.12 : 0.4; pick(p.E, p.N, p.label); });
   if (qs.has('at')) { const [a, b] = qs.get('at')!.split(',').map(Number); start = [a, b]; } placedAt = [...start]; if (mode === 'menu') await travel(start[0], start[1], qs.has('go') ? 'drive' : 'menu'); (window as unknown as { __ready: boolean }).__ready = true;
 }

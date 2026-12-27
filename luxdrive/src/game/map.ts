@@ -24,9 +24,9 @@ export class MapView {
   draw(x: CanvasRenderingContext2D, w: number, h: number, E: number, N: number, s: number, rot: number, o: { route?: Route | null; me?: { E: number; N: number; h: number }; pin?: { E: number; N: number } | null; labels?: boolean; mini?: boolean; dpr: number }): void {
     this.build(); const n = this.nav, d = o.dpr; x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = '#10181d'; x.fillRect(0, 0, w, h);
     x.translate(w / 2, h * (o.mini ? 0.62 : 0.5)); x.rotate(-rot); x.scale(s, s); x.translate(-(E - n.X0), N - n.Y0);
-    const f = this.fg; if (this.img) { x.globalAlpha = o.mini ? 0.34 : 0.55; x.imageSmoothingQuality = 'high'; const wm = (f.w - 1) * f.step, hm = (f.h - 1) * f.step; x.drawImage(this.img, f.x0 - n.X0, -(f.y0 - n.Y0) - hm, wm, hm); x.globalAlpha = 1; }
+    const f = this.fg; if (this.img) { x.save(); if (this.out) x.clip(this.out); x.globalAlpha = o.mini ? 0.4 : 0.62; x.imageSmoothingQuality = 'high'; const wm = (f.w - 1) * f.step, hm = (f.h - 1) * f.step; x.drawImage(this.img, f.x0 - n.X0, -(f.y0 - n.Y0) - hm, wm, hm); x.restore(); }
     const r = Math.hypot(w, h) / 2 / s * 1.15 + 600; x.lineJoin = x.lineCap = 'round';
-    if (this.out) { x.strokeStyle = 'rgba(255,255,255,.16)'; x.lineWidth = 1 / s; x.stroke(this.out); }
+    if (this.out) { x.strokeStyle = 'rgba(255,255,255,.2)'; x.lineWidth = 1 / s; x.stroke(this.out); }
     const x0 = Math.floor((E - n.X0 - r) / C), x1 = Math.floor((E - n.X0 + r) / C), y0 = Math.floor((N - n.Y0 - r) / C), y1 = Math.floor((N - n.Y0 + r) / C);
     GROUPS.forEach((g, k) => {
       if (s < g.min) return; const px = Math.max(k > 3 ? 1.6 : k > 2 ? 1 : 0.7, g.w * s) * (o.mini ? 1.35 : 1);

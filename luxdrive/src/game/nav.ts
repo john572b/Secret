@@ -38,14 +38,14 @@ export class Nav {
   }
 
   /** Arête la plus proche ; `minor` accepte aussi les voies de service. */
-  nearest(E: number, N: number, minor = true, maxd = 1500): { e: number; E: number; N: number; d: number; hd: number; t: number } | null {
+  nearest(E: number, N: number, minor = true, maxd = 1500, tunnels = false): { e: number; E: number; N: number; d: number; hd: number; t: number } | null {
     const x = E - this.X0, y = N - this.Y0; let bd = maxd * maxd, r = null as ReturnType<Nav['nearest']>;
     for (let k = 0; k <= Math.ceil(maxd / 256) + 1; k++) {
       if (r && (k - 1) * 256 > Math.sqrt(bd)) break;
       for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) {
         if (Math.max(Math.abs(i), Math.abs(j)) !== k) continue;
         for (const e of this.grid.get(((y >> 8) + j) * 1024 + (x >> 8) + i) ?? []) {
-          if ((!minor && this.cls[e] >= CLS.service) || (this.flg[e] & F.TUNNEL)) continue;
+          if ((!minor && this.cls[e] >= CLS.service) || (!tunnels && this.flg[e] & F.TUNNEL)) continue;
           for (let q = this.off[e]; q < this.off[e + 1] - 1; q++) {
             const P = this.pts, a = q * 3, dx = P[a + 3] - P[a], dy = P[a + 4] - P[a + 1], t = Math.max(0, Math.min(1, ((x - P[a]) * dx + (y - P[a + 1]) * dy) / (dx * dx + dy * dy || 1))), d = (x - P[a] - t * dx) ** 2 + (y - P[a + 1] - t * dy) ** 2;
             if (d < bd) { bd = d; r = { e, E: this.X0 + P[a] + t * dx, N: this.Y0 + P[a + 1] + t * dy, d: Math.sqrt(d), hd: Math.atan2(dx, dy), t: (q - this.off[e] + t) / (this.off[e + 1] - 1 - this.off[e]) }; }
@@ -65,9 +65,10 @@ export class Nav {
     }
     out.sort((a, b) => a.s - b.s); const seen = new Set<string>(), res: Place[] = [];
     for (const o of out) { const id = o.p.label + '|' + o.p.sub + (o.p.kind.startsWith('street') ? '' : '|' + Math.round(o.p.E / 1500)); if (seen.has(id)) continue; seen.add(id); res.push(o.p); if (res.length >= 8) break; }
-    if (num) return res.flatMap((p) => { const h = p.kind.startsWith('street:') ? this.house(+p.kind.slice(7), num) : null; return h ? [{ ...p, label: `${num.toUpperCase()}, ${p.label}`, E: h[0], N: h[1] }] : [p]; });
+    if (num) return res.sort((a, b) => (this.has(b, num) ? 1 : 0) - (this.has(a, num) ? 1 : 0)).flatMap((p) => { const h = p.kind.startsWith('street:') ? this.house(+p.kind.slice(7), num) : null; return h ? [{ ...p, label: `${num.toUpperCase()}, ${p.label}`, E: h[0], N: h[1] }] : [p]; });
     return res;
   }
+  private has(p: Place, n: string): boolean { return p.kind.startsWith('street:') && this.house(+p.kind.slice(7), n) !== null; }
   async ensureAddresses(): Promise<void> {
     if (this.addr) return;
     const b = await fetch(this.base + this.man.addr[0]).then((r) => r.arrayBuffer()), a = JSON.parse(new TextDecoder().decode(await gunzip(new Uint8Array(b))));

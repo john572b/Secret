@@ -373,6 +373,10 @@ def main():
     w0 = np.where(s_, 0.15 * np.clip(dv / 8, 0.15, 2), w0)
     w0 = np.where(use, 0.5 * np.clip(dv / 8, 0.15, 2), w0)
     t0 = np.where(use, zp, tgt)
+    # ouvrage ou mur de soutènement non décrit dans OSM : le relevé officiel 3D prime sur le LiDAR
+    hid = ~free & ~np.isnan(zp) & (np.abs(zp - dtm) > 0.8) & (np.abs(zp - dtm) < 25)
+    t0 = np.where(hid, zp, t0); w0 = np.where(hid, 0.6 * w0, w0)
+    log("sommets corrigés par l'altitude officielle", int(hid.sum()))
     CtC = (C.T @ C)
     # --- croisements dénivelés : gabarit minimal
     segs = shapely.linestrings(np.stack([V[ai], V[aj]], 1))

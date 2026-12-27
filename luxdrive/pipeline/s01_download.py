@@ -28,8 +28,20 @@ def check_license(key, s):
     return d["license"], "vérifiée en ligne"
 
 
-def fetch(key, s):
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while b := f.read(1 << 24):
+            h.update(b)
+    return h.hexdigest()
+
+
+def fetch(key, s, prev, refresh):
     p = RAW / s["file"]
+    # une source déjà validée reste figée : l'extrait OSM change chaque jour, le monde doit rester reproductible
+    if prev and prev.get("url") == s["url"] and p.exists() and p.stat().st_size == prev["size"] and not refresh:
+        if sha(p) == prev["sha256"]:
+            return prev["size"], prev["sha256"]
     head = subprocess.run(["curl", "-sSIL", "--retry", "5", s["url"]], capture_output=True, text=True).stdout.lower()
     size = int([l.split(":")[1] for l in head.splitlines() if l.startswith("content-length")][-1])
     if not (p.exists() and p.stat().st_size == size):
@@ -43,11 +55,7 @@ def fetch(key, s):
             raise SystemExit(f"{key}: téléchargement incomplet")
     if p.suffix == ".zip" and not zipfile.is_zipfile(p):
         raise SystemExit(f"{key}: archive corrompue")
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        while b := f.read(1 << 24):
-            h.update(b)
-    return size, h.hexdigest()
+    return size, sha(p)
 
 
 def ortho(s, keep=10):
@@ -158,20 +166,22 @@ def ortho(s, keep=10):
 
 
 def main(keys):
+    refresh = "--refresh" in keys                  # retélécharge les sources modifiées en amont
+    keys = [k for k in keys if k != "--refresh"]
     rep_p = WORK / "sources_check.json"
     rep = json.loads(rep_p.read_text()) if rep_p.exists() else {}
     for k in keys or SOURCES:
         s = SOURCES[k]
         lic, how = check_license(k, s)
         if k == "ortho":
-            size, sha = ortho(s)
+            size, dig = ortho(s)
         elif s.get("remote"):
-            size, sha = None, "lecture distante partielle"
+            size, dig = None, "lecture distante partielle"
         else:
-            size, sha = fetch(k, s)
-        rep[k] = dict(license=lic, license_check=how, size=size, sha256=sha, checked=time.strftime("%F"))
+            size, dig = fetch(k, s, rep.get(k), refresh)
+        rep[k] = dict(license=lic, license_check=how, size=size, sha256=dig, url=s["url"], checked=time.strftime("%F"))
         rep_p.write_text(json.dumps(rep, indent=1, ensure_ascii=False))
-        log(k, lic, how, size, sha[:16])
+        log(k, lic, how, size, dig[:16])
 
 
 if __name__ == "__main__":

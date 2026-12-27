@@ -1,0 +1,30 @@
+# Luxembourg Drive sur Cloudflare. RIEN N'EST DÉPLOYÉ : fichier préparé pour plus tard.
+# Le worker sert le jeu (dossier dist/) et relaie les tuiles stockées dans R2 avec le bon cache.
+"$schema" = "../node_modules/wrangler/config-schema.json"
+name = "luxembourg-drive"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = false
+
+[assets]
+directory = "../dist/"
+binding = "ASSETS"
+run_worker_first = ["/world/*"]
+
+[[r2_buckets]]
+binding = "WORLD"
+bucket_name = "luxdrive-world"
+
+[vars]
+# Préfixe de version dans R2 : une nouvelle génération du monde se publie à côté de l'ancienne.
+WORLD_PREFIX = "v1/"
+# Origines autorisées en lecture croisée, séparées par des virgules (vide : même origine seulement).
+CORS_ORIGINS = ""
+
+[observability]
+enabled = false
+
+# Réservé au futur mode multijoueur (un objet par zone de 4 km) :
+# [[durable_objects.bindings]]
+# name = "ZONES"
+# class_name = "Zone"

@@ -1,7 +1,7 @@
 // Carrosseries procédurales : profil latéral extrudé, vitrage, jantes, feux et poste de conduite.
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Spec, Vehicle } from '../core/vehicle.ts';
+import { REST, SAG, type Spec, type Vehicle } from '../core/vehicle.ts';
 
 type P2 = [number, number];
 const BODY: Record<number, { low: P2[]; cab: P2[] }> = {
@@ -90,8 +90,8 @@ export function syncCar(m: CarModel, v: Vehicle, OE: number, ON: number, p: [num
   m.root.position.set(p[0] - OE, p[1], p[2] + ON); m.root.quaternion.set(q[0], q[1], q[2], q[3]);
   const S = v.spec;
   v.wheels.forEach((w, i) => {
-    const o = m.wheels[i], top = 0.32 + S.radius - S.cgH;
-    o.position.set(w.sx, top - (0.32 + S.radius - Math.min(0.24, w.comp)) + S.radius, w.sz); o.rotation.y = -w.steer; (o.userData.spin as T.Object3D).rotation.x = -w.angle;
+    const o = m.wheels[i], top = REST + S.radius - S.cgH - SAG;
+    o.position.set(w.sx, top - (REST + S.radius - Math.min(0.24, w.comp)) + S.radius, w.sz); o.rotation.y = -w.steer; (o.userData.spin as T.Object3D).rotation.x = -w.angle;
   });
   const st = m.steering.userData.w as T.Object3D | undefined; if (st) st.rotation.z = -v.steer * 9;
   m.needle.rotation.z = 2.2 - Math.min(1, Math.abs(v.speed) * 3.6 / 240) * 4.4;
