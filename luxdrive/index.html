@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Luxembourg Drive</title>
+<meta name="description" content="Conduite en monde ouvert sur tout le Luxembourg, à l'échelle 1:1, dans le navigateur.">
+<meta name="theme-color" content="#0b1216">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ef3340'/><text x='16' y='23' font-family='Arial' font-weight='700' font-size='18' text-anchor='middle' fill='white'>N1</text></svg>">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud" hidden>
+  <div id="nav" class="gantry" hidden><svg id="nav-ico" viewBox="0 0 48 48" aria-hidden="true"><path/></svg><div><b id="nav-d"></b><span id="nav-t"></span></div><small id="nav-eta"></small></div>
+  <div id="mini"><canvas id="minic"></canvas></div>
+  <div id="place"><span id="shield" hidden></span><strong id="road"></strong><span id="com"></span><span id="gps"></span></div>
+  <div id="speed"><div id="limit" hidden></div><div class="n"><b id="kmh">0</b><i>km/h</i></div><div class="bar"><i id="rpm"></i></div><div class="sub"><span id="bl">◀</span><span id="gear">N</span><span id="li">●</span><span id="br">▶</span></div></div>
+  <div id="toast" role="status"></div>
+  <div id="fps" hidden></div>
+  <button id="b-menu" class="ib" aria-label="Menu">☰</button><button id="b-map" class="ib" data-t="map">Carte</button>
+</div>
+<div id="touch" hidden>
+  <div id="t-steer"><i></i></div>
+  <div id="t-side"><button data-a="kCam">◉</button><button data-a="kReset">↺</button><button data-a="kLights">☼</button></div>
+  <button id="t-hand">P</button><button id="t-brake"></button><button id="t-gas"></button>
+</div>
+<main id="menu">
+  <header><h1>Luxembourg <em>Drive</em></h1><p data-t="tagline"></p></header>
+  <section id="home">
+    <button id="play" class="big"><span data-t="play"></span></button>
+    <div class="field"><label data-t="start" for="q0"></label><div class="search"><input id="q0" autocomplete="off" spellcheck="false" data-tp="search"><ul id="r0"></ul></div><div id="quick"></div></div>
+    <div class="field"><label data-t="car"></label><div id="cars"></div></div>
+    <nav><button id="m-map" data-t="map"></button><button id="m-set" data-t="settings"></button><button id="m-ctl" data-t="controls"></button><button id="m-fs" data-t="fullscreen"></button></nav>
+  </section>
+  <footer><div id="langs"></div><p id="attr"></p></footer>
+</main>
+<section id="mapui" hidden>
+  <canvas id="mapc"></canvas>
+  <div class="search top"><input id="q1" autocomplete="off" spellcheck="false" data-tp="search"><ul id="r1"></ul></div>
+  <button id="map-x" class="ib" aria-label="Fermer">✕</button>
+  <div id="zoom"><button aria-label="+">+</button><button aria-label="−">−</button></div>
+  <div id="pick"><p data-t="tapMap"></p><div id="pick-b" hidden><strong id="pick-n"></strong><div><button id="p-tp" class="pri" data-t="teleport"></button><button id="p-rt" data-t="route"></button><button id="p-cl" data-t="clearRoute" hidden></button></div></div></div>
+</section>
+<section id="sheet" hidden><div id="sheet-in"></div></section>
+<div id="load" hidden><div class="road"><i></i></div><p><span data-t="loading"></span> <b id="pct"></b></p></div>
+<div id="err" hidden></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
