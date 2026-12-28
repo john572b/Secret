@@ -11,7 +11,7 @@ for s in "$@"; do case $s in
   plantes) $P s4_plants.py;;
   quick) Q=quick;;
   lumière) $P s5_bake.py $Q;;
-  paquet) $P s8_pack.py $O/w;;
+  paquet) $P s8_pack.py $O/w && $P s11_bundle.py $O/w;;
   lointain) $P s7_far.py $O/w;;
   textures) $P s6_textures.py $O/tex;;
   objets) $P s10_kits.py $O/w;;

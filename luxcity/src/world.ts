@@ -6,7 +6,7 @@ import { windowGeometries, windowMaterial } from './windows.ts';
 export interface Deck { a: [number, number]; u: [number, number]; L: number; z0: number; z1: number; crown: number; half: number; kerb: number }
 export interface Net { p: [number, number][]; w: number; n: number; o: boolean; h: string; s: string }
 interface MeshRec { g: string; n: number; i: number; v: number; x: number; z: [number, number] }
-interface Chunk { c: [number, number]; m: MeshRec[]; w?: { n: number; t: number[]; f: number; c: number } }
+interface Chunk { o: [number, number, number]; c: [number, number]; m: MeshRec[]; w?: { n: number; t: number[]; f: number; c: number } }
 export interface Index { chunks: Record<string, Chunk>; sun: number[]; yaw: number; zone: [number, number, number, number]; step: number; h: [number, number]; decks: Deck[]; net: Net[]; tram: [number, number][][]; tramdeck: number[][] }
 export let BASE = 'w/'; export let TEX = 'tex/';
 const gunzip = async (r: Response): Promise<ArrayBuffer> => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
@@ -36,7 +36,8 @@ export class World {
   private async pixels(f: string): Promise<ImageData> { const bm = await createImageBitmap(await (await fetch(BASE + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(bm, 0, 0); return x.getImageData(0, 0, bm.width, bm.height); }
   async load(at: THREE.Vector3, tick: () => void): Promise<void> {
     const L = Object.entries(this.idx.chunks).sort((a, b) => Math.hypot(a[1].c[0] - at.x, -a[1].c[1] - at.z) - Math.hypot(b[1].c[0] - at.x, -b[1].c[1] - at.z)); let k = 0;
-    const work = async () => { while (k < L.length) { const [n, c] = L[k++]; this.build(c, new Uint8Array(await getBin(`${BASE}${n}.bin`))); tick(); } }; await Promise.all(Array.from({ length: 6 }, work));
+    const F = new Map<number, Promise<Uint8Array>>(), file = (i: number) => { let f = F.get(i); if (!f) F.set(i, f = fetch(`${BASE}tuiles${i}.bin`).then(async (r) => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return new Uint8Array(await r.arrayBuffer()); })); return f; };
+    const work = async () => { while (k < L.length) { const c = L[k++][1], [i, o, n] = c.o, u = await file(i); this.build(c, new Uint8Array(await new Response(new Blob([u.subarray(o, o + n) as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); tick(); } }; for (const i of new Set(L.map((l) => l[1].o[0]))) void file(i); await Promise.all(Array.from({ length: 6 }, work));
   }
   private build(c: Chunk, b: Uint8Array): void {
     const T = { c: new THREE.Vector3(c.c[0], 10, -c.c[1]), near: [] as THREE.Mesh[], far: [] as THREE.Mesh[], dec: [] as THREE.Mesh[], all: [] as THREE.Object3D[] };
