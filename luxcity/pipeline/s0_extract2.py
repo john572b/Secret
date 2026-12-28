@@ -7,7 +7,7 @@ RAW = os.environ.get('RAW', '/data/raw/'); URL = 'https://download.data.public.l
 FAR = (73250, 69000, 85538, 80264)                                       # 12 × 11 tuiles de 1024 m
 if a == 'osm':
     import osmium; from pyproj import Transformer
-    T = Transformer.from_crs(4326, 2169, always_xy=True); lo0, la0, lo1, la1 = 6.095, 49.565, 6.225, 49.637; inb = lambda a, b: lo0 < a < lo1 and la0 < b < la1
+    T = Transformer.from_crs(4326, 2169, always_xy=True); lo0, la0, lo1, la1 = 6.075, 49.558, 6.245, 49.655; inb = lambda a, b: lo0 < a < lo1 and la0 < b < la1
     class H(osmium.SimpleHandler):
         def __init__(s): super().__init__(); s.N, s.W, s.A = [], [], []
         def node(s, n):

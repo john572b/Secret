@@ -4,10 +4,12 @@ import { G, PAGES, worldMaterial } from './shade.ts';
 import { windowGeometries, windowMaterial } from './windows.ts';
 
 export interface Deck { a: [number, number]; u: [number, number]; L: number; z0: number; z1: number; crown: number; half: number; kerb: number; kl?: number; kr?: number; n: string }
+/** Tablier relevé au laser : contour (x, nord, 1 si le côté est ouvert), chaussée, altitudes en centimètres sur une grille. */
+export interface PDeck { n: string; id: number; out: [number, number, number][][]; road: [number, number][][][]; x0: number; y0: number; nx: number; g: number; z: (number | null)[]; ped: number }
 export interface Net { p: [number, number][]; w: number; n: number; o: boolean; h: string; s: string }
 interface MeshRec { g: string; n: number; i: number; /** Fin des grands triangles ; la suite n'est que menu détail. */ q: number; v: number; x: number; /** Début de la lumière de nuit, -1 si aucune. */ k: number; z: [number, number] }
 interface Chunk { o: [number, number, number]; c: [number, number, number]; m: MeshRec[]; w?: { n: number; t: number[]; f: number; c: number; k: number }; k: [number, number] }
-export interface Index { /** Empreinte des lots, reprise dans leur nom. */ tag: string; chunks: Chunk[]; sun: number[]; yaw: number; grid: [number, number, number, number]; cells: [number, number][]; atlas: number; lots: number; step: number; decks: Deck[]; net: Net[]; tram: [number, number][][]; walk: [number, number][][]; tramdeck: number[][]; route: [number, number][][] }
+export interface Index { /** Empreinte des lots, reprise dans leur nom. */ tag: string; chunks: Chunk[]; sun: number[]; yaw: number; grid: [number, number, number, number]; cells: [number, number][]; atlas: number; lots: number; step: number; decks: Deck[]; net: Net[]; line: { p: number[]; stops: [number, string][] }[]; signs: [number, number, number, number, string][]; pdecks: PDeck[]; walk: [number, number][][]; route: [number, number][][] }
 /** Carrés de 100 m du trajet : numéro de page, ou -1 hors de la zone. */
 export class Pages { readonly x0: number; readonly y0: number; readonly w: number; readonly h: number; readonly n: number; readonly id: Int16Array; constructor(x0: number, y0: number, w: number, h: number, n: number, id: Int16Array) { this.x0 = x0; this.y0 = y0; this.w = w; this.h = h; this.n = n; this.id = id; }
   cell(i: number, j: number): number { return i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : this.id[j * this.w + i]; }

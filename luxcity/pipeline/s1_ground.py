@@ -7,7 +7,9 @@ from scipy.ndimage import gaussian_filter1d, minimum_filter, gaussian_filter, ma
 from PIL import Image; Image.MAX_IMAGE_PIXELS = None
 from rasterio import features, transform
 from common import *
-N, W, A = osm(); Z = ZP; CENTRE = S_ == 'c'; ZF = box(X0 - 150, Y0 - 150, X1 + 150, Y1 + 150)
+from s16_ouvrages import ponts
+N, W, A = osm(); Z = ZP; CENTRE = S_ == 'c'; TRAMQ = 'wave' in SECTORS[S_]; PTS = [p for p in ponts() if p.P.intersects(box(X0 - 60, Y0 - 60, X1 + 60, Y1 + 60))] if TRAMQ else []; PW = {w['i'] for p in PTS for w in p.ways} | {i for p in PTS for i in p.extra}; PSOL = unary_union([p.P for p in PTS] or [Point(0, 0).buffer(.01)])
+ZF = box(X0 - 150, Y0 - 150, X1 + 150, Y1 + 150)
 mnt = np.load(D + 'mnt.npy').astype('f8'); smp = lambda a, e, n: map_coordinates(a, [(N1 - np.atleast_1d(n)) * 2 - .5, (np.atleast_1d(e) - E0) * 2 - .5], order=1, mode='nearest')
 bld = pickle.load(open(D + 'bld.pkl', 'rb'))
 foot = []
@@ -27,7 +29,7 @@ for i, p, t, r in W:
         if t.get('bridge', 'no') != 'no' and t.get('name') in BIG: continue
         g = LineString(p)
         if not CENTRE and h.endswith('_link'): h = h[:-5]
-        if i in DECK_WAYS: RD_.append(dict(id=i, g=g, w=w, n=n, one=one, h=h, name=t.get('name'), s='asphalt', br=True, refs=r, park=t)); continue
+        if i in DECK_WAYS or i in PW: RD_.append(dict(id=i, g=g, w=w, n=n, one=one, h=h, name=t.get('name'), s='asphalt', br=True, refs=r, park=t)); continue
         if g.intersects(Z if CENTRE else ZF): R.append(dict(id=i, g=g, w=w, n=n, one=one, h=h, name=t.get('name'), s=t.get('surface', 'asphalt'), br=t.get('bridge', 'no') != 'no', refs=r, park=t))
 print('axes', len(R), 'km', round(sum(r['g'].intersection(Z).length for r in R) / 1000, 1))
 # --- relief : LiDAR lissé, petits ponts comblés
@@ -40,11 +42,16 @@ AX, AZ, AW = [], [], []; MS = gaussian_filter(mnt, 2)
 for r in R:
     if r['br'] or r['h'] == 'service' or r['g'].length < 4: continue
     c = np.asarray(shapely.segmentize(r['g'], 1.0).coords); z = smp(MS, *c.T); pad = min(12, len(z) - 1); zz = np.concatenate([2 * z[0] - z[pad:0:-1], z, 2 * z[-1] - z[-2:-pad - 2:-1]]); AX.append(c); AZ.append(gaussian_filter1d(zz, 5)[pad:pad + len(z)]); AW.append(np.full(len(z), r['w'] / 2))
+if TRAMQ:                                                               # plateforme du tram : profil régulier le long de chaque voie
+    for i, p, t, r in W:
+        if t.get('railway') != 'tram' or t.get('tunnel', 'no') != 'no' or i in PW or len(p) < 2 or not LineString(p).intersects(ZF): continue
+        c = np.asarray(shapely.segmentize(LineString(p), 1.0).coords); z = smp(MS, *c.T); pad = min(12, len(z) - 1); zz = np.concatenate([2 * z[0] - z[pad:0:-1], z, 2 * z[-1] - z[-2:-pad - 2:-1]]); AX.append(c); AZ.append(gaussian_filter1d(zz, 5)[pad:pad + len(z)]); AW.append(np.full(len(z), 1.7))
 AX, AZ, AW = np.concatenate(AX), np.concatenate(AZ), np.concatenate(AW); dd, ii = cKDTree(AX).query(np.c_[GX.ravel(), GY.ravel()], k=6); w6 = 1 / (dd + .3) ** 2; zr = (AZ[ii] * w6).sum(1) / w6.sum(1); k = np.clip(1 - (dd[:, 0] - AW[ii[:, 0]] - .8) / 2.6, 0, 1); k = k * k * (3 - 2 * k); H = (H.ravel() * (1 - k) + zr * k).reshape(H.shape)
 PONTS = []
 for i, p, t, r in W:
-    if not CENTRE and t.get('bridge', 'no') != 'no' and t.get('highway') in ('residential', 'tertiary', 'living_street', 'service', 'primary', 'secondary', 'unclassified') and i not in DECK_WAYS and i not in OVER:
-        P_ = np.array(p, 'f8'); u0, u1 = P_[0] - P_[1], P_[-1] - P_[-2]; u0 /= np.hypot(*u0); u1 /= np.hypot(*u1); P_[0] += u0 * 3; P_[-1] += u1 * 3; g = LineString(P_); w = {'residential': 8, 'tertiary': 10, 'primary': 13, 'secondary': 11}.get(t['highway'], 7) / 2 + 2; PONTS.append(g.buffer(w, cap_style='flat')); q = shapely.contains(PONTS[-1], pts); z_ = [max(float(np.median(smp(mnt, *(e_ + np.outer(np.arange(0, 5), u_)).T))) for e_ in (e0,)) for e0, u_ in ((P_[0], u0), (P_[-1], u1))]   # culées lues sur la route, à terre, de part et d'autre
+    if i in PW: continue
+    if not CENTRE and t.get('bridge', 'no') != 'no' and (t.get('highway') in ('residential', 'tertiary', 'living_street', 'service', 'primary', 'secondary', 'unclassified') or TRAMQ and t.get('railway') == 'tram') and i not in DECK_WAYS and i not in OVER:
+        P_ = np.array(p, 'f8'); u0, u1 = P_[0] - P_[1], P_[-1] - P_[-2]; u0 /= np.hypot(*u0); u1 /= np.hypot(*u1); P_[0] += u0 * 3; P_[-1] += u1 * 3; g = LineString(P_); w = {'residential': 8, 'tertiary': 10, 'primary': 13, 'secondary': 11}.get(t.get('highway'), 7) / 2 + 2; PONTS.append(g.buffer(w, cap_style='flat')); q = shapely.contains(PONTS[-1], pts); z_ = [max(float(np.median(smp(mnt, *(e_ + np.outer(np.arange(0, 5), u_)).T))) for e_ in (e0,)) for e0, u_ in ((P_[0], u0), (P_[-1], u1))]   # culées lues sur la route, à terre, de part et d'autre
         k = shapely.line_locate_point(g, pts[q]) / g.length; H.ravel()[q] = np.maximum(H.ravel()[q], z_[0] + (z_[1] - z_[0]) * k); continue
     if t.get('bridge', 'no') != 'no' and t.get('highway') in ('residential', 'tertiary', 'living_street', 'service', 'primary') and t.get('name') not in BIG and i not in DECK_WAYS:
         g = LineString(p); w = {'residential': 7, 'tertiary': 9, 'primary': 12}.get(t['highway'], 6) / 2 + 1.5; q = shapely.contains(g.buffer(w, cap_style='flat'), pts); a, b = smp(mnt, *p[0]), smp(mnt, *p[-1])
@@ -54,10 +61,14 @@ if not CENTRE:                                                          # culée
     SPN = spans(W)
     for a, b, d in SPN:
         l_ = np.hypot(*(b - a)); u_ = (b - a) / l_; d['z0'], d['z1'] = (float(np.median(smp(mns_, *(p_ + np.outer(np.arange(-3, 4), [u_[1], -u_[0]])).T))) for p_ in (a, b)); x_, y_ = GX - a[0], GY - a[1]; s_ = x_ * u_[0] + y_ * u_[1]; v_ = np.abs(x_ * u_[1] - y_ * u_[0]); ends = (v_ < d['half'] + 1.5) & ((s_ > -10) & (s_ < 2.6) | (s_ > l_ - 2.6) & (s_ < l_ + 10)); line = d['z0'] + (d['z1'] - d['z0']) * s_ / l_; k_ = np.clip(np.where(s_ < l_ / 2, (s_ + 10) / 6, (l_ + 10 - s_) / 6), 0, 1); H = np.where(ends, H * (1 - k_) + line * k_, H); print('tablier', d['k'], round(l_, 1), 'm, cotes', round(d['z0'], 2), round(d['z1'], 2))
+    for p_ in PTS:                                                      # raccord de la chaussée aux deux bouts de chaque tablier
+        for e_, u_, z_ in p_.ends:
+            x_, y_ = GX - e_[0], GY - e_[1]; s_ = x_ * u_[0] + y_ * u_[1]; v_ = np.abs(x_ * u_[1] - y_ * u_[0]); hw = 2.5 if p_.ped else 7.5; k_ = np.where((v_ < hw) & (s_ > -7) & (s_ < 14), np.clip((14 - s_) / 9, 0, 1) * np.clip((hw - v_) / 2 + .2, 0, 1), 0); H = H * (1 - k_) + (z_ + OZ) * k_
 hf = Height(H - OZ); np.save(D + 'H.npy', (H - OZ).astype('f4'))
 if not CENTRE:                                                          # raccord exact des altitudes avec le centre, déjà construit
-  for k_ in ('c', 'neudorf') if S_ == 'findel' else ('c',):
+  for k_ in [q for q in SECTORS if SECTORS[q].get('wave', -1) < SECTORS[S_]['wave'] and zone_of(q).distance(ZP) < 30] if TRAMQ else ('c', 'neudorf') if S_ == 'findel' else ('c',):
     c = SECTORS[k_]['box']; F_ = D0 + ('' if k_ == 'c' else k_ + '/') + 'H.npy'; on = (GX >= c[0]) & (GX <= c[2]) & (GY >= c[1]) & (GY <= c[3])
+    if TRAMQ: on &= shapely.intersects_xy(zone_of(k_), GX, GY)
     if on.any():
         from scipy.ndimage import distance_transform_edt
         gc = np.load(F_).astype('f8') + OZ; v = gc[((GY[on] - c[1]) / STEP).astype(int), ((GX[on] - c[0]) / STEP).astype(int)]; dl = np.zeros_like(H); dl[on] = v - H[on]; ds, (a, b) = distance_transform_edt(~on, return_indices=True); print('raccord avec', k_, ': écart max', round(float(np.abs(dl[on]).max()), 2), 'm, médian', round(float(np.median(np.abs(dl[on]))), 3)); H = np.where(on, H + dl, H + dl[a, b] * np.clip(1 - ds * STEP / 12, 0, 1)); hf = Height(H - OZ); np.save(D + 'H.npy', (H - OZ).astype('f4'))
@@ -70,11 +81,12 @@ clear = B.buffer(1.1, join_style='mitre')
 rp = lambda q: unary_union([r['g'].buffer(r['w'] / 2, cap_style='round', join_style='round') for r in q])
 sett = [r for r in R if r['s'] in ('sett', 'cobblestone', 'paving_stones')]; asph = [r for r in R if r not in sett]
 Ra = unary_union([rp(asph), area(lambda t: t.get('amenity') == 'parking' and t.get('parking') not in ('underground', 'multi-storey', 'rooftop') or t.get('highway') == 'service')]).difference(clear)
-if not CENTRE: Ra = unary_union([Ra] + [LineString(p).buffer((int(t.get('lanes', 2) or 2) if str(t.get('lanes', 2)).isdigit() else 2) * 1.8 + 1.6, cap_style='flat') for i, p, t, r in W if t.get('highway') in ('motorway', 'motorway_link', 'trunk', 'trunk_link') and t.get('bridge', 'no') == 'no' and t.get('tunnel', 'no') == 'no'] + [LineString(p).buffer(11) for i, p, t, r in W if t.get('aeroway') == 'taxiway'] + [area(lambda t: t.get('aeroway') == 'apron')]).difference(clear)
+if not CENTRE: Ra = unary_union([Ra] + [LineString(p).buffer((int(t.get('lanes', 2) or 2) if str(t.get('lanes', 2)).isdigit() else 2) * 1.8 + 1.6, cap_style='flat') for i, p, t, r in W if t.get('highway') in ('motorway', 'motorway_link', 'trunk', 'trunk_link') and i not in PW and t.get('bridge', 'no') == 'no' and t.get('tunnel', 'no') == 'no'] + [LineString(p).buffer(11) for i, p, t, r in W if t.get('aeroway') == 'taxiway'] + [area(lambda t: t.get('aeroway') == 'apron')]).difference(clear)
 Ra = Ra.buffer(1.2).buffer(-2.4).buffer(1.2).intersection(Z).difference(adolphe).difference(viaduc)       # arrondit les angles de carrefour
 Rs = rp(sett).difference(clear).buffer(.8).buffer(-1.6).buffer(.8).intersection(Z).difference(Ra).difference(adolphe).difference(viaduc)
-tram = [LineString(p) for i, p, t, r in W if t.get('railway') == 'tram' and t.get('tunnel', 'no') == 'no']; tram = [t for t in tram if t.intersects(Z)]
-Tb = unary_union([t.buffer(1.45, cap_style='flat') for t in tram]).intersection(Z).difference(B).difference(adolphe)
+TW = [(LineString(p), t.get('surface') == 'grass') for i, p, t, r in W if t.get('railway') == 'tram' and t.get('tunnel', 'no') == 'no' and i not in PW and len(p) > 1]; tram = [g for g, _ in TW if g.intersects(Z)]; Tg = unary_union([g.buffer(2.1, cap_style='flat') for g, v in TW if v and not CENTRE] or [Point(0, 0).buffer(.01)])
+Tb = unary_union([t.buffer(1.45, cap_style='flat') for t in tram] or [Point(0, 0).buffer(.01)]).union(Tg).intersection(Z).difference(B).difference(adolphe)
+ballast = area(lambda t: t.get('landuse') == 'railway').union(unary_union([LineString(p).buffer(3.2) for i, p, t, r in W if t.get('railway') == 'rail' and t.get('tunnel', 'no') == 'no' and t.get('bridge', 'no') == 'no' and len(p) > 1] or [Point(0, 0).buffer(.01)])).intersection(Z) if TRAMQ else Point(0, 0).buffer(.01)
 water = unary_union([area(lambda t: t.get('natural') == 'water' or t.get('waterway') == 'riverbank')] + [LineString(p).buffer(1.6 if 'trusse' in (t.get('name') or '') else 4.5).intersection(Z) for i, p, t, r in W if t.get('waterway') in ('river', 'stream') and t.get('tunnel', 'no') == 'no']).difference(B)
 if PONTS: water = water.difference(unary_union(PONTS).buffer(2.2))                # la rivière passe sous la chaussée : elle ne la recreuse pas
 # plan d'eau : le relevé LiDAR y est bruité, on y pose un niveau lissé le long du cours
@@ -86,7 +98,7 @@ H = np.where(wm, q0 + .1, H); hf = Height(H - OZ); np.save(D + 'H.npy', (H - OZ)
 green = area(lambda t: t.get('landuse') in ('grass', 'village_green', 'flowerbed', 'allotments', 'orchard', 'meadow', 'cemetery') or t.get('leisure') in ('park', 'garden', 'pitch', 'dog_park') and t.get('surface') not in ('paving_stones', 'sett'))
 wood = area(lambda t: t.get('natural') in ('wood', 'scrub', 'heath') or t.get('landuse') == 'forest'); rock = area(lambda t: t.get('natural') == 'bare_rock')
 plaza = area(lambda t: t.get('highway') in ('pedestrian', 'footway') or t.get('area:highway') == 'pedestrian' or t.get('place') == 'square')
-path = unary_union([LineString(p).buffer({'cycleway': 1.5, 'track': 1.6, 'pedestrian': 2.2}.get(t['highway'], 1.1)) for i, p, t, r in W if t.get('highway') in ('footway', 'path', 'cycleway', 'steps', 'track', 'pedestrian') and t.get('tunnel', 'no') == 'no' and lay(t) < 1 and len(p) > 1]).intersection(Z)
+path = unary_union([LineString(p).buffer({'cycleway': 1.5, 'track': 1.6, 'pedestrian': 2.2}.get(t['highway'], 1.1)) for i, p, t, r in W if i not in PW and t.get('highway') in ('footway', 'path', 'cycleway', 'steps', 'track', 'pedestrian') and t.get('tunnel', 'no') == 'no' and lay(t) < 1 and len(p) > 1]).intersection(Z)
 # verdure réelle hors polygones OSM, lue sur l'orthophoto
 OF, OE, ON, ps = ('ortho_far.png', 74250, 78000, 6000 / 3750) if CENTRE else ('ortho_far2.png', 73250, 80264, 1.6); o = np.asarray(Image.open(D0 + OF).convert('RGB').crop([int((X0 - OE) / ps) - 2, int((ON - Y1) / ps) - 2, int((X1 - OE) / ps) + 3, int((ON - Y0) / ps) + 3])).astype('f4'); OE += (int((X0 - OE) / ps) - 2) * ps; ON -= (int((ON - Y1) / ps) - 2) * ps
 r0, r1, c0, c1 = round((ON - Y1) / ps), round((ON - Y0) / ps), round((X0 - OE) / ps), round((X1 - OE) / ps); q = o[r0:r1, c0:c1]; ex = gaussian_filter((2 * q[..., 1] - q[..., 0] - q[..., 2]) / (q.sum(-1) + 1), 1.2)
@@ -99,8 +111,14 @@ def poke(p0, p1, crown, w=9.0):
     y = np.linspace(-w, w, 37); q = p0 + s_[:, None, None] * u + y[None, :, None] * n; hit = (hf(q[..., 0].ravel(), q[..., 1].ravel()).reshape(q.shape[:2]).max(1) > zd - .6); print('affleurement sous tablier', hit.sum() / 2, 'm')
     return [Polygon([p0 + u * (t - .25) - n * w, p0 + u * (t + .25) - n * w, p0 + u * (t + .25) + n * w, p0 + u * (t - .25) + n * w]) for t in s_[hit]]
 def only(q): return shapely.union_all([p for p in shapely.get_parts(shapely.set_precision(shapely.make_valid(q), 1e-4)) if p.geom_type == 'Polygon' and p.area > 1e-4], grid_size=1e-4)
-if not CENTRE: Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban = map(only, (Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban))
-cls, rest = [], Z.difference(B.buffer(-.35)).difference(unary_union((poke(AD0, AD1, .35) + poke(VI0, VI1, 0) if CENTRE else sum((poke(a, b, 0, d['half'] + .2) for a, b, d in SP), [])) or [Point(0, 0).buffer(.1)]))
+cutP = []
+for p_ in PTS:                                                              # sous un tablier, le terrain qui affleure est retiré jusqu'au bord exact du pont
+    b_ = p_.P.intersection(Z).bounds if p_.P.intersects(Z) else None
+    if not b_: continue
+    qx, qy = np.meshgrid(np.arange(b_[0] - 1, b_[2] + 1) + .5, np.arange(b_[1] - 1, b_[3] + 1) + .5); shapely.prepare(p_.P); m_ = shapely.contains_xy(p_.P.buffer(1), qx, qy); qx, qy = qx[m_], qy[m_]; m_ = hf(qx, qy) > p_.z(qx, qy) - .75; qx, qy = qx[m_], qy[m_]
+    if len(qx): cutP.append(unary_union(shapely.box(qx - .6, qy - .6, qx + .6, qy + .6)).intersection(p_.P))
+if not CENTRE: ballast = only(ballast); Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban = map(only, (Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban))
+cls, rest = [], Z.difference(B.buffer(-.35)).difference(unary_union((poke(AD0, AD1, .35) + poke(VI0, VI1, 0) if CENTRE else sum((poke(a, b, 0, d['half'] + .2) for a, b, d in SP), []) + cutP) or [Point(0, 0).buffer(.1)]))
 def take(name, g):
     global rest
     if CENTRE: g = rest.intersection(g).buffer(0); rest = rest.difference(g)
@@ -109,12 +127,12 @@ def take(name, g):
     cls.append((name, g)); print(name, round(g.area), end=' | ', flush=True)
 Tram = Tb.difference(Rs); Road = unary_union([Ra, Rs, Tram]).buffer(0)
 Raised0 = Z.difference(Road); kerb = Road.buffer(.17, join_style='mitre').difference(Road).difference(water).difference(wood).difference(unary_union([green, gm]))
-take('tram', Tram); take('asphalt', Ra); take('sett', Rs); take('water', water); take('kerb', kerb.difference(wood.buffer(.5)))
-take('path', path.intersection(unary_union([green, wood, gm])).difference(plaza)); take('plaza', plaza); take('rock', rock); take('wood', wood.difference(urban)); take('grass', green); take('gm', gm.difference(urban)); take('pave', rest); print()
-pickle.dump(dict(cls=cls, R=R, tram=tram, adolphe=(AD0, AD1), viaduc=(VI0, VI1), spans=SP, Rdeck=RD_, Road=Road, water=water, wood=wood, green=unary_union([green, gm]), plaza=plaza), open(D + 'ground.pkl', 'wb'))
+take('tgrass', Tram.intersection(Tg.difference(Ra.buffer(.4)))) if not CENTRE else None; take('tram', Tram); take('asphalt', Ra); take('sett', Rs); take('water', water); take('kerb', kerb.difference(wood.buffer(.5)))
+take('path', path.intersection(unary_union([green, wood, gm])).difference(plaza)); take('plaza', plaza); take('rock', rock); take('ballast', ballast) if TRAMQ else None; take('wood', wood.difference(urban)); take('grass', green); take('gm', gm.difference(urban)); take('pave', rest); print()
+pickle.dump(dict(cls=cls, R=R, tram=tram, ponts=PTS, adolphe=(AD0, AD1), viaduc=(VI0, VI1), spans=SP, Rdeck=RD_, Road=Road, water=water, wood=wood, green=unary_union([green, gm]), plaza=plaza), open(D + 'ground.pkl', 'wb'))
 # --- maillage
 T = lambda h: srgb(h)
-STY = dict(tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06),
+STY = dict(tgrass=('grass', T('#68793c'), 0), ballast=('rubble', T('#6b6258'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06),
            plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#5c5138'), 0), grass=('grass', T('#68793c'), .1), gm=('grass', T('#63743a'), .06), pave=('sidewalk', T('#a49a8b'), .12))
 cx, cy = np.meshgrid(np.arange(X0, X1, STEP), np.arange(Y0, Y1, STEP)); cells = shapely.box(cx.ravel(), cy.ravel(), cx.ravel() + STEP, cy.ravel() + STEP); tree = shapely.STRtree(cells)
 nrm = lambda e, n: (lambda a, b: np.stack([-a, -b, np.ones_like(a)], -1) / np.sqrt(a * a + b * b + 1)[..., None])((hf(e + 1, n) - hf(e - 1, n)) / 2, (hf(e, n + 1) - hf(e, n - 1)) / 2)

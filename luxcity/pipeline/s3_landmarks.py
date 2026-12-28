@@ -154,7 +154,7 @@ else:
     import s3_ponts; DK, T0 = s3_ponts.build(globals())
 # ================= REMPARTS ET MURS DE SOUTÈNEMENT
 # seuils : raccord sans jour entre tablier et terrain, aux deux bouts de chaque pont
-ROAD_CUT = unary_union([r['g'].buffer(r['w'] / 2 + .4, cap_style='flat') for r in gr['R'] if r['h'] not in ('service',)] + ([LineString(gr['adolphe']).buffer(9.4, cap_style='square'), LineString(gr['viaduc']).buffer(9.1, cap_style='square')] if CENTRE else [LineString([a, b]).buffer(d['half'] + .4, cap_style='square') for a, b, d in gr['spans']]))
+ROAD_CUT = unary_union([r['g'].buffer(r['w'] / 2 + .4, cap_style='flat') for r in gr['R'] if r['h'] not in ('service',)] + ([LineString(gr['adolphe']).buffer(9.4, cap_style='square'), LineString(gr['viaduc']).buffer(9.1, cap_style='square')] if CENTRE else [LineString([a, b]).buffer(d['half'] + .4, cap_style='square') for a, b, d in gr['spans']]) + [p_.P.buffer(.5) for p_ in gr.get('ponts', [])])
 from shapely.ops import substring
 FB = unary_union(foot); shapely.prepare(FB); RD = gr['Road'].buffer(.4); nw = 0
 for i, p, t, r in W:
@@ -234,5 +234,6 @@ for i, p, t in N:                                                               
         q = Point(p); r = min((r for r in Rs), key=lambda r: r['g'].distance(q))
         if r['g'].distance(q) < 1 and zone.contains(q) and not any(z.contains(q) for z in zeb):
             s = r['g'].project(q); a, b = (np.array(r['g'].interpolate(x).coords[0]) for x in (max(s - 1, 0), min(s + 1, r['g'].length))); d = (b - a) / max(np.hypot(*(b - a)), 1e-9); m = np.array([-d[1], d[0]]); lo, hi = (-r['w'] / 2 + .3, r['w'] / 2 - .3) if r['one'] else (-r['w'] / 2 + .3, -.1); ribbon([np.array(p) + m * lo, np.array(p) + m * hi], .4, L['paint'], WHT, .012)
+import s3_tram; PDK, SIGNS = s3_tram.build(globals())
 G.save('landmarks'); K.save('decals'); print('murs', nw, 'zébras', nz)
-pickle.dump(dict(decks=DK, col=COL, lamps=LAMP, tram=TR, tramdeck=[[*map(float, Bx(a, y, 0)[:2])] + [*map(float, Bx(b, y, 0)[:2])] for Bx, a, b, y, _ in T0]), open(D + 'land.pkl', 'wb'))
+pickle.dump(dict(pdecks=PDK, signs=SIGNS, decks=DK, col=COL, lamps=LAMP, tram=TR, tramdeck=[[*map(float, Bx(a, y, 0)[:2])] + [*map(float, Bx(b, y, 0)[:2])] for Bx, a, b, y, _ in T0]), open(D + 'land.pkl', 'wb'))

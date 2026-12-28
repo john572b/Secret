@@ -3,7 +3,7 @@
 import numpy as np, json, gzip, os, sys, pickle, cv2, shapely
 from shapely.geometry import box, LineString
 from common import *
-CH, I0, J0, GW, GH = 100.0, -15, -36, 90, 74; LX, LY = GX0 - OX, GY0 - OY; PK = D0 + 'pack/'; os.makedirs(PK, exist_ok=True)      # carré (i, j) : coin sud-ouest local (LX + 100 i, LY + 100 j)
+CH, I0, J0, GW, GH = 100.0, -17, -39, 94, 89; LX, LY = GX0 - OX, GY0 - OY; PK = D0 + 'pack/'; os.makedirs(PK, exist_ok=True)      # carré (i, j) : coin sud-ouest local (LX + 100 i, LY + 100 j)
 enc = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - .055)
 def planes(a):
     """Tableau 2D d'octets → plans différenciés (delta entre sommets voisins)."""
@@ -49,13 +49,19 @@ def secteur():
             w = W[s]; f = np.stack([w[:, 0], w[:, 1], w[:, 2], np.arctan2(w[:, 4], w[:, 3]), w[:, 5], w[:, 6], w[:, 14], w[:, 15]], 1).astype('f4'); col = np.c_[enc(np.clip(w[:, 8:11], 0, 1)) * 255, w[:, 7], enc(np.clip(w[:, 11:14], 0, 1)) * 255, LIT[s]].astype('u1'); R['w'] = dict(n=len(s), t=np.bincount(w[:, 7].astype(int), minlength=8).tolist(), f=B.add(planes(f)), c=B.add(planes(np.c_[col, wb[s]])), k=NB.add(planes(wn[s])))
         OUT[i_, j_] = (R, gz(B.b), gz(NB.b))
     from rasterio import features, transform
-    gr = pickle.load(open(D + 'ground.pkl', 'rb')); land = pickle.load(open(D + 'land.pkl', 'rb')); cm = dict(asphalt=1, tram=1, sett=2, kerb=3, plaza=3, pave=3, path=3, grass=4, gm=4, rock=5, wood=5, water=6)
+    gr = pickle.load(open(D + 'ground.pkl', 'rb')); land = pickle.load(open(D + 'land.pkl', 'rb')); cm = dict(asphalt=1, tram=1, sett=2, kerb=3, plaza=3, pave=3, path=3, grass=4, gm=4, rock=5, wood=5, tgrass=5, ballast=5, water=6)
     R = features.rasterize([(g, cm[n]) for n, g in gr['cls'] if not g.is_empty], (Y1 - Y0, X1 - X0), transform=transform.from_origin(X0, Y1, 1, 1))
     pickle.dump(dict(chunks=OUT, sun=bk['sun'].tolist(), yaw=float(bk['yaw']), day=bk['ground'], night=bn['ground'], surf=R[::-1], H=np.load(D + 'H.npy'), box=(X0, Y0, X1, Y1), cells=SECTORS[S_]['cells'],
         roads=[dict(id=r['id'], g=r['g'], w=r['w'], n=r['n'], o=r['one'], h=r['h'], s=r['name'] or '') for r in gr['R'] + gr.get('Rdeck', [])], land=land, foot=pickle.load(open(D + 'foot.pkl', 'rb')), walk=pickle.load(open(D + 'walk.pkl', 'rb')), trees=np.load(D + 'trees.npy'), props=np.load(D + 'props.npy')), open(f'{PK}{S_}.pkl', 'wb'))
     print(S_, len(OUT), 'tuiles', nv, 'sommets', round(sum(len(a) + len(b) for _, a, b in OUT.values()) / 1e6, 1), 'Mo', flush=True)
 
 NAMES = dict(c=['Pont Adolphe', 'Viaduc'], glacis=['Pont Grande-Duchesse Charlotte'], stade=["Route d'Esch"], hollerich=['Rue Jean-Baptiste Merkels'])
+def ligne(S):
+    """Trajet des rames en trois dimensions, calculé par s17_profil.py ; le terrain est calé dessus."""
+    out = []
+    for t in pickle.load(open(D0 + 'tramz.pkl', 'rb')):
+        P, z, s = t['P'] - (OX, OY), t['z'], t['s']; g = np.diff(z) / np.diff(s); q = int(np.argmax(np.abs(g))); print('tram', round(float(s[-1])), 'm,', len(t['stops']), 'arrêts, en tunnel', int((t['K'] == 2).sum()), 'points, pente max', round(100 * float(g[q]), 1), '% à', int(s[q])); out.append(dict(p=np.c_[P, z].round(2).reshape(-1).tolist(), stops=t['stops']))
+    return out
 def reunion(OUT):
     os.makedirs(OUT, exist_ok=True); [os.remove(f'{OUT}/{f}') for f in os.listdir(OUT) if f.startswith(('tuiles', 'jour_', 'nuit_')) or f in ('nuit.bin', 'height.bin', 'index.json', 'walls.bin', 'bake.png', 'bakesun.png', 'nuit.png', 'nuitlamp.png', 'surf.png', 'map.jpg')]
     S = {k: pickle.load(open(f'{PK}{k}.pkl', 'rb')) for k in SECTORS if os.path.exists(f'{PK}{k}.pkl')}; print('secteurs', *S); U = shapely.union_all([zone_of(k) for k in S]); A0, B0 = GX0 + 100 * I0, GY0 + 100 * J0
@@ -93,6 +99,7 @@ def reunion(OUT):
         cur += lots[q]; cs = q[0]
     flush(cur); TAG = flush.h.hexdigest()[:6]                                                    # le nom porte l'empreinte : un ancien lot gardé en cache ne se mélange jamais à un nouvel index
     for n in range(flush.n): [os.rename(f'{OUT}/{f}_{n}.bin', f'{OUT}/{f}_{TAG}_{n}.bin') for f in ('jour', 'nuit')]
+    PD = list({d['id']: d for k in S for d in S[k]['land'].get('pdecks', [])}.values())
     # rues uniques, coupées au bord de la zone
     seen, net = set(), []
     for k in S:
@@ -107,17 +114,18 @@ def reunion(OUT):
         if p.geom_type != 'Polygon': continue
         for r in [p.exterior] + list(p.interiors): q = np.asarray(r.coords) - (OX, OY); W += np.c_[q[:-1], q[1:], np.zeros(len(q) - 1)].tolist()
     W += [[*q[:4], 1] for k in S for q in S[k]['land']['col']]; W = np.array(W, 'f4'); CR = shapely.union_all([shapely.make_valid(r['g'].buffer(min(r['w'] / 2, 1.9), cap_style='flat')) for k in S for r in S[k]['roads'] if r['h'] not in ('service', 'living_street')], grid_size=1e-3); shapely.prepare(CR); OUTB = U.buffer(-3); shapely.prepare(OUTB)
-    ls = shapely.linestrings(np.stack([W[:, :2], W[:, 2:4]], 1).astype('f8') + (OX, OY)); hit = shapely.intersects(CR, ls) & shapely.intersects(OUTB, ls); dk = shapely.union_all([LineString([np.array(d['a']) + (OX, OY), np.array(d['a']) + np.array(d['u']) * d['L'] + (OX, OY)]).buffer(d['half'] + .3, cap_style='flat') for k in S for d in S[k]['land']['decks']]); hit &= ~(shapely.intersects(dk, ls) & (W[:, 4] == 1)); print('murs retirés des chaussées', int(hit.sum()), '/', len(W)); W[hit & (W[:, 4] == 0), 4] = 2; W = W[~hit | (W[:, 4] == 2)]; W.tofile(f'{OUT}/walls.bin')
+    ls = shapely.linestrings(np.stack([W[:, :2], W[:, 2:4]], 1).astype('f8') + (OX, OY)); hit = shapely.intersects(CR, ls) & shapely.intersects(OUTB, ls); dk = shapely.union_all([LineString([np.array(d['a']) + (OX, OY), np.array(d['a']) + np.array(d['u']) * d['L'] + (OX, OY)]).buffer(d['half'] + .3, cap_style='flat') for k in S for d in S[k]['land']['decks']]); dk = shapely.union_all([dk] + [shapely.Polygon(np.array(o)[:, :2] + (OX, OY)).buffer(.3) for d in PD for o in d['out'][:1]]); hit &= ~(shapely.intersects(dk, ls) & (W[:, 4] == 1)); print('murs retirés des chaussées', int(hit.sum()), '/', len(W)); W[hit & (W[:, 4] == 0), 4] = 2; W = W[~hit | (W[:, 4] == 2)]; W.tofile(f'{OUT}/walls.bin')
     np.concatenate([S[k]['trees'] for k in S]).astype('f4').tofile(f'{OUT}/trees.bin'); PR = np.concatenate([S[k]['props'] for k in S]).astype('f4'); RT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'route.json')))
     ax = shapely.union_all([r['g'] for k in S for r in S[k]['roads'] if r['h'] not in ('service', 'living_street')]); shapely.prepare(ax); rt = shapely.MultiLineString([np.array(q) + (OX, OY) for q in RT]); shapely.prepare(rt); pt = shapely.points(PR[:, 1:3].astype('f8') + (OX, OY)); no = (PR[:, 0] == 8) & (shapely.dwithin(ax, pt, 2.3) | shapely.dwithin(rt, pt, 3.0)); print('voitures garées retirées des voies', int(no.sum()), '/', int((PR[:, 0] == 8).sum())); PR[~no].tofile(f'{OUT}/props.bin')
-    IDX = dict(tag=TAG, chunks=CKS, sun=S['c']['sun'], yaw=S['c']['yaw'], origin=[OX, OY, OZ], grid=[LX + 100 * I0, LY + 100 * J0, GW, GH], cells=[[i - I0, j - J0] for (i, j), _ in cells], atlas=NP, step=STEP, lots=flush.n, decks=[dict(d, n=NAMES[k][i]) for k in S for i, d in enumerate(S[k]['land']['decks'])], net=net, tram=[(np.array(t) - (OX, OY)).round(2).tolist() for k in S for t in S[k]['land']['tram']], tramdeck=[t for k in S for t in S[k]['land']['tramdeck']], walk=[w for k in S for w in S[k]['walk']], route=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'route.json'))))
-    # plan de l'interface : une page de 120 px par carré
-    M = 120; im = np.zeros((NP * M, NP * M, 3), 'u1'); im[:] = (30, 27, 24); pal = {1: (78, 74, 70), 2: (88, 82, 74), 3: (58, 54, 50), 4: (46, 62, 44), 5: (38, 54, 36), 6: (110, 82, 52)}; ft = [p for p in shapely.get_parts(F) if p.geom_type == 'Polygon']; tr = shapely.STRtree(ft)
+    IDX = dict(tag=TAG, chunks=CKS, sun=S['c']['sun'], yaw=S['c']['yaw'], origin=[OX, OY, OZ], grid=[LX + 100 * I0, LY + 100 * J0, GW, GH], cells=[[i - I0, j - J0] for (i, j), _ in cells], atlas=NP, step=STEP, lots=flush.n, decks=[dict(d, n=NAMES[k][i]) for k in S for i, d in enumerate(S[k]['land']['decks'])], net=net, pdecks=PD, line=ligne(S), signs=[q for k in S for q in S[k]['land'].get('signs', [])], walk=[w for k in S for w in S[k]['walk']], route=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'route.json'))))
+    # plan de l'interface : une page de 80 px par carré
+    M = 80; im = np.zeros((NP * M, NP * M, 3), 'u1'); im[:] = (30, 27, 24); pal = {1: (78, 74, 70), 2: (88, 82, 74), 3: (58, 54, 50), 4: (46, 62, 44), 5: (38, 54, 36), 6: (110, 82, 52)}; ft = [p for p in shapely.get_parts(F) if p.geom_type == 'Polygon']; tr = shapely.STRtree(ft)
     for n, ((i, j), k) in enumerate(cells):
         u, v = n % NP, n // NP; s = SF[v * 100:v * 100 + 100, u * 100:u * 100 + 100][::-1]; t = np.zeros((100, 100, 3), 'u1'); t[:] = (30, 27, 24); x, y = GX0 + 100 * i, GY0 + 100 * j
         for a, c in pal.items(): t[s == a] = c
         t = cv2.resize(t, (M, M), interpolation=cv2.INTER_LINEAR); f = lambda q: np.round(np.c_[q[:, 0] - x, y + 100 - q[:, 1]] * M / 100 * 16).astype('i4')
         for d in [d for q in S for d in S[q]['land']['decks']]: a = np.array(d['a']) + (OX, OY); q = f(np.array([a, a + np.array(d['u']) * d['L']])); cv2.line(t, tuple(map(int, q[0])), tuple(map(int, q[1])), (120, 114, 108), int(d['half'] * 2 * M / 100), cv2.LINE_AA, 4)
+        for d in PD: q = np.array(d['out'][0])[:, :2] + (OX, OY); (q[:, 0].max() > x and q[:, 0].min() < x + 100 and q[:, 1].max() > y and q[:, 1].min() < y + 100) and cv2.fillPoly(t, [f(q)], (120, 114, 108), cv2.LINE_AA, 4)
         for p in tr.query(box(x, y, x + 100, y + 100), 'intersects'): cv2.fillPoly(t, [f(np.asarray(ft[p].exterior.coords))], (112, 104, 98), cv2.LINE_AA, 4)
         im[v * M:v * M + M, u * M:u * M + M] = t
     cv2.imwrite(f'{OUT}/plan.jpg', im, [cv2.IMWRITE_JPEG_QUALITY, 85]); open(f'{OUT}/monde.bin', 'wb').write(gz(json.dumps(IDX, separators=(',', ':')).encode()))

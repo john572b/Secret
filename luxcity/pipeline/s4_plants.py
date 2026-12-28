@@ -9,7 +9,8 @@ gr = pickle.load(open(D + 'ground.pkl', 'rb')); land = pickle.load(open(D + 'lan
 mnt, mns = np.load(D + 'mnt.npy'), np.load(D + 'mns.npy'); chm = (mns - mnt).astype('f4'); tf = transform.from_origin(E0, N1, .5, .5); FB = unary_union(foot)
 CENTRE = S_ == 'c'; KS = list(SECTORS); shapely.prepare(ZP); decks = unary_union([LineString(gr[k]).buffer(13) for k in ('adolphe', 'viaduc')] if CENTRE else [LineString([a, b]).buffer(d['half'] + 3) for a, b, d in gr['spans']] + [LineString(p).buffer(9) for i, p, t, _ in W if i in OVER] or [Point(0, 0)])
 OWN = ZP.buffer(60).difference(unary_union([zone_of(k).buffer(60) for k in KS[:KS.index(S_)]] + [zone_of(k) for k in KS if k != S_])).union(ZP); shapely.prepare(OWN); rails = unary_union([LineString(p).buffer(7) for i, p, t, _ in W if t.get('railway') == 'rail' and t.get('bridge', 'no') != 'no'] or [Point(0, 0)])
-mask = features.rasterize([(g, 1) for g in (FB.buffer(1.6), decks, rails)], chm.shape, transform=tf).astype(bool); chm[mask] = 0; s = gaussian_filter(chm, 1.6); T = []
+TRK = unary_union([LineString(p) for i, p, t, _ in W if t.get('railway') == 'tram' and t.get('tunnel', 'no') == 'no' and len(p) > 1] or [Point(0, 0)]); QUAI = unary_union([Polygon(o).buffer(0) for i, o, _, t in A if t.get('railway') == 'platform' and t.get('tram') == 'yes' and len(o) > 3] or [Point(0, 0)]); BR = unary_union([p_.P.buffer(2) for p_ in gr.get('ponts', [])] or [Point(0, 0)]); NOP = unary_union([TRK.buffer(1.75), QUAI.buffer(.6), BR.buffer(-2)]); shapely.prepare(NOP); STA = QUAI.buffer(9); shapely.prepare(STA)     # rien ne pousse ni ne stationne sur les voies, les quais et les ponts
+mask = features.rasterize([(g, 1) for g in (FB.buffer(1.6), decks, rails, TRK.buffer(3.2), QUAI.buffer(1), BR)], chm.shape, transform=tf).astype(bool); chm[mask] = 0; s = gaussian_filter(chm, 1.6); T = []
 pk = np.zeros(s.shape, bool)
 for lo, hi, w in ((3.2, 8, 7), (8, 15, 11), (15, 60, 15)): pk |= (maximum_filter(s, w) == s) & (s >= lo) & (s < hi)
 jj, ii = np.nonzero(pk); e, n = E0 + (ii + .5) / 2, N1 - (jj + .5) / 2; h = maximum_filter(chm, 5)[jj, ii]; gap = distance_transform_edt(s > 2.2)[jj, ii] / 2
@@ -28,7 +29,7 @@ np.save(D + 'trees.npy', np.stack([e[k] - OX, n[k] - OY, zg, h[k], rad, kind, r.
 # --- mobilier : type, x, y, z, cap, échelle, aléa
 O = []; shapely.prepare(FB); axes = [q for q in gr['R'] if q['h'] != 'service']; ax_t = shapely.STRtree([q['g'] for q in axes]); ped = [LineString(p) for i, p, t, _ in W if t.get('highway') in ('pedestrian', 'living_street') and len(p) > 1 and t.get('tunnel', 'no') == 'no']; taken = []
 def put(t, e, n, ang, s=1.0, z=None, gap=0):
-    if not ZP.contains(Point(e, n)) or FB.contains(Point(e, n)): return False
+    if not ZP.contains(Point(e, n)) or FB.contains(Point(e, n)) or t != 26 and NOP.contains(Point(e, n)) or t == 18 and STA.contains(Point(e, n)): return False
     if gap and any((e - a) ** 2 + (n - b) ** 2 < gap * gap for a, b in taken): return False
     taken.append((e, n)) if gap else None; O.append([t, e - OX, n - OY, float(hf(e, n)) + (.0 if road.contains(Point(e, n)) else .12) if z is None else z, ang, s, r.random()]); return True
 LAMP, LANT, BENCH, BOLL, TABLE, PARA, SIGN, BIN, CAR, PLANT, FLAG = range(11); old = lambda e, n: CENTRE and 77030 < e < 77720 and n > 74830
@@ -121,7 +122,7 @@ for q in axes:                                                                  
 for v in O:
     if v[0] == MAN: v[3] = float(hf(v[1] + OX, v[2] + OY)) + .012
 # --- cheminements des passants : trottoirs et rues piétonnes, hors bâtiments et chaussées
-FR = unary_union([FB.buffer(.55), unary_union([q['g'].buffer(q['w'] / 2 + (4.5 if q['br'] else .25), cap_style='flat') for q in axes if q['h'] != 'living_street']), Polygon([(0, 0), (1, 0), (0, 1)])]); L_ = []
+FR = unary_union([FB.buffer(.55), unary_union([q['g'].buffer(q['w'] / 2 + (4.5 if q['br'] else .25), cap_style='flat') for q in axes if q['h'] != 'living_street']), Polygon([(0, 0), (1, 0), (0, 1)]), QUAI.buffer(.5), BR]); L_ = []
 for q in axes:
     if q['h'] == 'living_street' or q['br']: continue
     for sg in (1, -1): L_.append(shapely.offset_curve(q['g'], sg * (q['w'] / 2 + 1.35)))

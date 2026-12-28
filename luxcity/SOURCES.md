@@ -20,9 +20,10 @@ Bibliothèques embarquées : three.js (MIT), postprocessing (Zlib), n8ao (CC0).
 
 ## Ce qui est réel, ce qui est imaginé
 
-- **Réel** : relief, tracé des rues, emprise, hauteur et toit de chaque bâtiment, emplacement et taille des arbres, voies du tram, murs et remparts recensés, arrêts de bus, bancs, boîtes aux lettres, râteliers à vélos, bornes de recharge, passages piétons et sens uniques relevés dans OpenStreetMap.
+- **Réel** : relief, tracé des rues, emprise, hauteur et toit de chaque bâtiment, emplacement et taille des arbres, tracé, arrêts, quais et sections sans caténaire du tram, murs et remparts recensés, arrêts de bus, bancs, boîtes aux lettres, râteliers à vélos, bornes de recharge, passages piétons et sens uniques relevés dans OpenStreetMap.
 - **Modélisé à la main d'après des photos** : Pont Adolphe, Viaduc, Pont Rouge, Gëlle Fra, statue de Guillaume II, kiosque de la place d'Armes.
 - **Prolongé** : les murs que le modèle officiel arrête au-dessus d'un terrain en pente sont descendus jusqu'au sol (environ 5 600 m²).
 - **Second plan** : volumes et toits officiels, couleur des toits lue sur la photo aérienne, fenêtres dessinées.
 - **Voiture** : longueur, largeur, hauteur et empattement publiés ; puissance, couple, transmission intégrale et vitesse maximale volontairement au-dessus de la série ; masse en charge, Cx, réduction et réglages de châssis estimés.
+- **Tram estimé** : altitude des tunnels et des accès aux ponts récents, forme des abris et des mâts, horaires, vitesse et nombre de rames.
 - **Imaginé** : résille du stade, façades de l'aérogare et des immeubles de verre, position des fenêtres, teintes de la plupart des façades, intérieurs, vitrines, enseignes, stores, détails de façade, statues de bronze génériques, panneaux 30, bacs à fleurs, voitures en stationnement, passants, choix des fenêtres allumées, puissance et teinte des lampadaires, flaques.

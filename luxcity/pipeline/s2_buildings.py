@@ -9,7 +9,7 @@ gr = pickle.load(open(D + 'ground.pkl', 'rb')); G = Geo(); WIN = []
 ftree = shapely.STRtree(foot); Z = ZP; CENTRE = S_ == 'c'
 def top(e, n): return map_coordinates(mns, [(N1 - np.atleast_1d(n)) * 2 - .5, (np.atleast_1d(e) - E0) * 2 - .5], order=1, mode='nearest')
 shop = [(p, t) for i, p, t in N if t.get('shop') or t.get('amenity') in ('restaurant', 'cafe', 'bar', 'fast_food', 'pub', 'pharmacy', 'bank', 'ice_cream') or t.get('tourism') == 'hotel']
-shopP = shapely.points([p for p, t in shop]); shopT = shapely.STRtree(shopP)
+shop = shop or [((0., 0.), {})]; shopP = shapely.points([p for p, t in shop]); shopT = shapely.STRtree(shopP)
 ped = unary_union([LineString(p) for i, p, t, r in W if t.get('highway') in ('pedestrian', 'living_street') and len(p) > 1 and (p[0][0] < 77420 or not CENTRE)] or [Point(0, 0)]).buffer(9); shapely.prepare(ped)
 drive = unary_union([gr['Road'], ped.buffer(-6)]).buffer(14); shapely.prepare(drive)
 # --- monuments et immeubles identifiés : (E, N) → style
@@ -291,4 +291,4 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
                 c_ = np.asarray(rg.coords) - loc[:2]
                 for a_, b_ in zip(c_[:-1], c_[1:]): G.quad([*a_, ground - .5], [*b_, ground - .5], [*b_, zt], [*a_, zt], L['plaster'], np.array([.05, .046, .042]))
     INFO.append((bi, st, key, float(H), float(ground)))
-pickle.dump((G.merged(), np.array(WIN, 'f4'), INFO), open(D + f'bpart{PART}.pkl', 'wb')); print(PART, stats, len(WIN), 'murs prolongés', round(EXT[0]), 'm²', flush=True)
+pickle.dump((G.merged(), np.array(WIN, 'f4').reshape(len(WIN), 16), INFO), open(D + f'bpart{PART}.pkl', 'wb')); print(PART, stats, len(WIN), 'murs prolongés', round(EXT[0]), 'm²', flush=True)

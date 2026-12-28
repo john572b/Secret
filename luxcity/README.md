@@ -1,6 +1,6 @@
-# Luxembourg Drive : du Stade à l'aéroport
+# Luxembourg Drive : la ligne de tram et la ville autour
 
-Conduite libre, au volant d'une MINI John Cooper Works Aceman électrique gris foncé à toit rouge, à Luxembourg-Ville, à l'échelle réelle, dans le navigateur. On roule sans coupure du Stade de Luxembourg à l'aéroport de Findel (14,7 km) par la route d'Esch, Hollerich, la Gare, le Pont Adolphe, le Pont Rouge, le Kirchberg et Neudorf, et dans toute la vieille ville. La zone suit ce trajet : 611 carrés de 100 m, soit 6,1 km².
+Conduite libre, au volant d'une MINI John Cooper Works Aceman électrique gris foncé à toit rouge, à Luxembourg-Ville, à l'échelle réelle, dans le navigateur. La zone couvre toute la ligne de tram, de l'aéroport de Findel au Stade de Luxembourg, et tout ce qui se trouve à moins de 500 m d'elle : Héienhaff, Kirchberg, Pont Rouge, Limpertsberg, centre et vieille ville, Gare, Bonnevoie, Howald et Cloche d'Or, plus Hollerich et Neudorf. En tout, 2 068 carrés de 100 m, soit 20,7 km².
 
 ## Lancer
 
@@ -21,6 +21,9 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - **Lumière** : la lumière indirecte et l'ombre lointaine du soleil sont précalculées par lancer de rayons (`pipeline/s5_bake.py`). Le soleil proche utilise des ombres dynamiques en cascade.
 - **Nuit** (`src/night.ts`) : environ 3 000 lampadaires éclairent chaque pixel, avec leurs ombres précalculées (`s5_bake.py nuit`). Fenêtres allumées par logement, phares, pluie et parapluies.
 - **Sol mouillé** : film d'eau et flaques, reflets par lancer de rayons dans l'image (`WetPass`).
+- **Tram** (`pipeline/s15_tram.py`, `circuit.py`, `s3_tram.py`, `src/traffic.ts`) : tracé, 24 arrêts, quais, voies en herbe et sections sans caténaire relevés dans OpenStreetMap. Vingt-deux rames circulent en boucle, s'arrêtent partout et changent de voie aux vrais aiguillages des deux terminus.
+- **Profil des voies** (`pipeline/s17_profil.py`, `s1_profil.py`) : 8 % de pente au plus ; le terrain est calé dessus au bout des ponts récents.
+- **Ponts** (`pipeline/s16_ouvrages.py`) : 34 ouvrages routiers, ferroviaires, piétons et du tram, droits ou courbes, à l'altitude lue dans le relevé laser de 2024. Trois ponts plus récents ou mal vus par le laser ont un profil estimé entre leurs deux bouts.
 - **Matières** : 24 matières photographiées, avec relief, mélangées dans `src/shade.ts`.
 - **Voiture** : modelée par surfaces implicites aux cotes publiées (`pipeline/s12_aceman.py`). Version préparée pour le jeu : 285 kW et quatre roues motrices, 0 à 100 km/h en 4,8 s, 219 km/h (de série : 190 kW, traction avant). Rapport unique, freinage par récupération, écran rond en direct.
 - **Rues** : voitures, passants, panneaux et mobilier modélisés dans `pipeline/s13_rues.py`, posés d'après OpenStreetMap quand la donnée existe.
@@ -35,7 +38,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 
 | Dossier | Rôle |
 |---|---|
-| `pipeline/` | Des données ouvertes aux fichiers du monde. `run.sh` décrit les étapes, par secteur ; environ 45 minutes, hors téléchargement |
+| `pipeline/` | Des données ouvertes aux fichiers du monde. `run.sh` décrit les étapes, par secteur ; environ une heure et demie sur quatre cœurs, hors téléchargement |
 | `public/w`, `public/tex` | Monde et matières générés, environ 160 Mo, chargés au fil de la route |
 | `src/` | Rendu, physique, trafic, passants, tram, son, interface |
 | `test/` | Tests sans écran : la vraie voiture roule dans le vrai monde |
@@ -47,7 +50,8 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - Quatre ambiances fixes, sans cycle jour/nuit continu : la lumière de chacune est précalculée.
 - Les reflets au sol ne montrent que ce qui est visible à l'image.
 - Fenêtres, teintes de façades, enseignes et intérieurs sont imaginés (voir `SOURCES.md`).
-- Hors du trajet, les rues s'arrêtent à des barrières de chantier : la zone n'est pas toute la ville.
-- Le Pont Rouge, le stade et l'aérogare sont des dessins approchés ; leur volume officiel est respecté. L'autoroute A1 est un décor.
-- L'itinéraire bleu du plan emprunte 240 m de rues à contresens à l'aller, 70 m au retour.
+- Au-delà de 500 m de la ligne, les rues s'arrêtent à des barrières de chantier : la zone n'est pas toute la ville.
+- Le Pont Rouge, le stade et l'aérogare sont des dessins approchés ; leur volume officiel est respecté. Les autoroutes sont un décor, sans accès ni circulation.
+- L'itinéraire bleu du plan emprunte 42 m de rues à contresens à l'aller, aucun au retour.
+- Les tunnels routiers sont fermés à la voiture. Les deux tunnels du tram, trop récents pour le relevé laser, suivent une pente estimée entre leurs deux bouches.
 - Quelques bouts de ruelles restent bloqués ; `npm test` en donne la liste.

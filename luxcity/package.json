@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview --port 5198",
     "check": "tsc --noEmit -p .",
-    "test": "node --experimental-strip-types --no-warnings --test test/drive.test.ts test/assets.test.ts test/city.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test test/drive.test.ts test/tram.test.ts test/assets.test.ts test/city.test.ts",
     "trees": "node tools/trees.cjs"
   },
   "dependencies": {

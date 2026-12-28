@@ -1,6 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { world } from './util.ts'; import { Net, Tram } from '../src/traffic.ts'; import { CAR, DT, Vehicle } from '../src/vehicle.ts'; import { newContact } from '../src/phys.ts';
-import * as THREE from 'three';
+import { world } from './util.ts'; import { Net } from '../src/traffic.ts'; import { CAR, DT, Vehicle } from '../src/vehicle.ts'; import { newContact } from '../src/phys.ts';
+/** « PART=k/n » : une part des rues seulement, pour lancer l'essai sur plusieurs cœurs. */
+const [PART, PARTS] = (process.env.PART ?? '0/1').split('/').map(Number);
 const { ph, idx, W } = world(), net = new Net(ph), idle = { throttle: 0, brake: 0, steer: 0, handbrake: false, reverse: false };
 const place = (E: number, N: number, h: number) => { const v = new Vehicle(ph, CAR), d = ph.deck(E, N); v.place(E, N, (d ? d.z : W.ground(E, -N)) + 1, h); return v; };
 /** Suit une polyligne ; rend la distance parcourue avant blocage. */
@@ -22,7 +23,11 @@ test('une façade arrête la voiture', () => { const v = place(-283, 40, -Math.P
 test('aucune marche brutale sur les chaussées', () => { const c = newContact(); let bad = 0, n = 0; for (const e of net.edges) { if (e.v < 8) continue; let z0 = NaN; for (let s = 0; s < e.L; s += 0.5) { const p = net.at(e, s); if (!ph.contact(p[0], p[1], 200, c)) continue; if (z0 === z0) { n++; if (Math.abs(c.z - z0) > 0.35) bad++; } z0 = c.z; } } console.log('pas testés', n, 'marches', bad); assert.ok(bad / n < 0.004, `${bad}/${n}`); });
 test('toutes les rues ouvertes à la circulation se parcourent', () => {
   const inn = (p: number[]) => [[-8, -8], [8, -8], [-8, 8], [8, 8]].every((o) => W.pages.at(p[0] + o[0], p[1] + o[1]) >= 0); let km = 0, ok = 0; const ko: string[] = [];
-  for (const e of net.edges) { if (e.v < 8) continue; const P: [number, number][] = []; for (let s = 0; s <= e.L; s += 1.5) { const q = net.at(e, s); if (inn(q)) P.push([q[0], q[1]]); else if (P.length > 6) break; else P.length = 0; } if (P.length < 6) continue; const L = P.length * 1.5, r = follow(P, 11); km += L; if (r.ok) ok += L; else ko.push(`${e.name || '(sans nom)'} ${Math.round(L)} m, arrêt à ${r.at.map(Math.round)}`); }
+  for (const [n, e] of net.edges.entries()) { if (e.v < 8 || n % PARTS !== PART) continue; const P: [number, number][] = []; for (let s = 0; s <= e.L; s += 1.5) { const q = net.at(e, s); if (inn(q)) P.push([q[0], q[1]]); else if (P.length > 6) break; else P.length = 0; } if (P.length < 6) continue; const L = P.length * 1.5, r = follow(P, 11); km += L; if (r.ok) ok += L; else ko.push(`${e.name || '(sans nom)'} ${Math.round(L)} m, arrêt à ${r.at.map(Math.round)}`); }
   console.log(`rues ${(km / 1000).toFixed(1)} km, parcourues ${(ok / km * 100).toFixed(1)} %`); for (const k of ko) console.log('  bloquée :', k); assert.ok(ok / km > 0.97);
 });
-test('le tram suit une voie continue et reste au sol', () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0]), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(4), 4, true)); const TL = idx.tram.concat(idx.tramdeck.map((d) => [[d[0], d[1]], [d[2], d[3]]] as [number, number][])); for (const t of [new Tram(ph, TL, g, new THREE.Material(), 0.4), new Tram(ph, TL, g, new THREE.Material(), 0.4)]) { console.log('voie', Math.round(t.len), 'm'); assert.ok(t.len > 900); let m = 0; for (let i = 1; i < t.path.length; i++) m = Math.max(m, Math.hypot(t.path[i][0] - t.path[i - 1][0], t.path[i][1] - t.path[i - 1][1])); let turn = 0; for (let i = 1; i + 1 < t.path.length; i++) { const a = t.path[i - 1], b = t.path[i], c = t.path[i + 1], d = Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1]); turn = Math.max(turn, Math.abs(d - Math.round(d / 6.283185) * 6.283185)); } console.log('virage max', turn.toFixed(2)); assert.ok(turn < 0.6); } });
+test('chaque pont relevé au laser se traverse voie par voie, sans marche aux deux bouts', () => {
+  const N = new Map(idx.pdecks.map((d) => [d.id, d])); let n = 0; const ko: string[] = [];
+  for (const e of net.edges) { if (e.v < 8) continue; const m = net.at(e, e.L / 2), k = ph.deck(m[0], m[1]); if (!k?.p || !N.has(k.p.id)) continue; const P: [number, number][] = []; for (let s = 0; s <= e.L; s += 1.5) { const q = net.at(e, s); if (W.pages.at(q[0], q[1]) < 0) break; P.push([q[0], q[1]]); } if (P.length < 6) continue; const r = follow(P, 12); n++; if (!r.ok || r.crash > 2.5) ko.push(`${k.n} ${e.name} ${Math.round(e.L)} m ${r.at.map(Math.round)} choc ${r.crash.toFixed(1)}`); }
+  console.log('chaussées de pont parcourues', n, 'en échec', ko); assert.ok(n > 20 && ko.length === 0);
+});
