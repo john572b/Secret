@@ -10,7 +10,7 @@ for s in "$@"; do case $s in
   monuments) $P s3_landmarks.py;;
   plantes) $P s4_plants.py;;
   quick) Q=quick;;
-  lumière) $P s5_bake.py $Q;;
+  lumière) $P s5_bake.py $Q; $P s5_bake.py nuit $Q;;
   paquet) $P s8_pack.py $O/w && $P s11_bundle.py $O/w;;
   lointain) $P s7_far.py $O/w;;
   textures) $P s6_textures.py $O/tex;;

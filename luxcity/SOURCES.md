@@ -6,7 +6,7 @@
 | [Bâtiments 3D 2023, LOD 2.2](https://data.public.lu/fr/datasets/67dd2fd17073ed264f969e90/) | ACT | CC0 | Volumes et toits |
 | [Orthophoto été 2025](https://data.public.lu/fr/datasets/6916d2c86f2178271f22905d/) | ACT | CC0 | Verdure, lointain |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Contributeurs OpenStreetMap | **ODbL 1.0** | Rues, tram, places, murs, commerces |
-| [Poly Haven](https://polyhaven.com/license) | Auteurs de Poly Haven | CC0 | 24 matières, ciel `kloppenheim_06_puresky`, réverbère, tables, banc, jardinière |
+| [Poly Haven](https://polyhaven.com/license) | Auteurs de Poly Haven | CC0 | 24 matières, ciels `kloppenheim_06_puresky` (soir) et `kloppenheim_07_puresky` (nuit), réverbère, tables, banc, jardinière |
 | [ez-tree](https://github.com/dgreenheck/ez-tree) | Daniel Greenheck | MIT | Modèles d'arbres et feuillages |
 
 Voitures, passants, panneaux, abribus, vélos et bacs à fleurs : modélisés pour ce jeu (`pipeline/s12_aceman.py`, `pipeline/s13_rues.py`). L'Aceman est construite à partir des cotes publiées et de photos de presse BMW Group regardées comme référence ; aucune photo ni aucun logo n'est repris. MINI et John Cooper Works sont des marques de BMW AG, sans lien avec ce projet.
@@ -24,4 +24,4 @@ Bibliothèques embarquées : three.js (MIT), postprocessing (Zlib), n8ao (CC0).
 - **Modélisé à la main d'après des photos** : Pont Adolphe, Viaduc, Gëlle Fra, statue de Guillaume II, kiosque de la place d'Armes.
 - **Prolongé** : les murs que le modèle officiel arrête au-dessus d'un terrain en pente sont descendus jusqu'au sol (environ 5 600 m²).
 - **Voiture** : longueur, largeur, hauteur, empattement, puissance, couple et vitesse maximale publiés ; masse en charge, Cx, réduction et réglages de châssis estimés.
-- **Imaginé** : position des fenêtres, teintes de la plupart des façades, intérieurs, vitrines, enseignes, stores, détails de façade, statues de bronze génériques, panneaux 30, bacs à fleurs, voitures en stationnement, passants.
+- **Imaginé** : position des fenêtres, teintes de la plupart des façades, intérieurs, vitrines, enseignes, stores, détails de façade, statues de bronze génériques, panneaux 30, bacs à fleurs, voitures en stationnement, passants, choix des fenêtres allumées, puissance et teinte des lampadaires, flaques.

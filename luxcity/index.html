@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Luxembourg Drive — Ville haute</title>
-<meta name="claude:search" content="Luxembourg Drive, jeu de conduite 3D dans le centre de Luxembourg-Ville : Pont Adolphe, vieille ville, Corniche, Grund, au volant d’une MINI John Cooper Works Aceman électrique">
+<meta name="claude:search" content="Luxembourg Drive, jeu de conduite 3D dans le centre de Luxembourg-Ville : Pont Adolphe, vieille ville, Corniche, Grund, au volant d’une MINI John Cooper Works Aceman électrique, de nuit sous la pluie ou au soleil du soir">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <style>
 :root{--ink:#f6efe2;--dim:rgba(246,239,226,.66);--gold:#f0b35c;--night:rgba(16,18,26,.58);--f:"Avenir Next","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--s:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
@@ -34,18 +34,22 @@ small{color:var(--dim);font-size:12.5px;margin-top:20px;display:block;max-width:
 @media (max-height:520px){.lede{margin:8px 0 14px}.scr{padding-bottom:18px}h1{font-size:40px}.pl{padding:9px 12px}small{margin-top:10px}#tl,#tr{width:70px;height:70px}#tr{left:104px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (orientation:portrait) and (max-width:600px){.t #tip{top:calc(150px + env(safe-area-inset-top));max-width:80vw}.t #tl,.t #tr,.t #tb{width:68px;height:68px}.t #tl{left:14px}.t #tr{left:90px}.t #tb{right:118px}.t #tb{font-size:13px}}
-#spd i.regen{background:#4fc38a}</style>
+#spd i.regen{background:#4fc38a}
+.scr{overflow-y:auto;touch-action:pan-y;justify-content:flex-start}.scr>:first-child{margin-top:auto}#pause>:last-child{margin-bottom:auto}
+#moods .pl[aria-pressed=true]{background:var(--gold);color:#1d1408;box-shadow:none}
+@media (max-height:520px){#menu .lede{display:none}h1{margin-bottom:12px}#menu small{font-size:11px}}
+@media (max-width:600px){h1{font-size:40px}.lede{margin:10px 0 16px}#start .row{gap:7px}#start .pl{padding:9px 11px;font-size:14px}#menu small{font-size:11px;margin-top:12px}}</style>
 </head>
 <body>
 <div id="view"></div>
 <div id="hud" class="off"><canvas id="map" aria-hidden="true"></canvas><div id="st" aria-live="polite"></div><div id="spd"><b>0</b><span>km/h</span><div><i></i></div></div><div id="tip" style="opacity:0"></div>
 <div id="top"><button id="bc" aria-label="Changer de caméra">Caméra</button><button id="bp" aria-label="Pause">Pause</button></div>
 <div id="touch"><div class="tb" id="tl">◀</div><div class="tb" id="tr">▶</div><div class="tb" id="tg">Gaz</div><div class="tb" id="tb">Frein</div><div class="tb" id="th">Frein à main</div></div></div>
-<main id="menu" class="scr"><h1>Luxembourg Drive</h1><p class="lede">La ville haute, le Pont Adolphe et la vallée de la Pétrusse à l’échelle réelle, au soleil du soir, au volant d’une MINI John Cooper Works Aceman électrique.</p>
+<main id="menu" class="scr"><h1>Luxembourg Drive</h1><p class="lede">La ville haute, le Pont Adolphe et la vallée de la Pétrusse à l’échelle réelle, de nuit sous la pluie ou au soleil du soir, au volant d’une MINI John Cooper Works Aceman électrique.</p>
 <div id="load"><span id="lt">Chargement de la ville</span><div id="bar"><i></i></div></div>
-<div id="start" hidden><div class="row" id="places" style="margin-bottom:16px"></div><button class="go" id="go">Prendre le volant</button></div>
+<div id="start" hidden><div class="row" id="moods" role="group" aria-label="Ambiance" style="margin-bottom:10px"></div><div class="row" id="places" role="group" aria-label="Lieu de départ" style="margin-bottom:16px"></div><button class="go" id="go">Prendre le volant</button></div>
 <small>Données : Administration du cadastre et de la topographie (CC0), © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (ODbL). Matières, ciel et quelques meubles Poly Haven (CC0). Voitures et passants modélisés pour ce jeu. Intérieurs, vitrines et enseignes imaginés. MINI et John Cooper Works sont des marques de BMW AG ; projet indépendant, sans lien avec elles.</small></main>
-<div id="pause" class="scr off"><h2>Pause</h2><div class="row"><button class="go" id="res">Reprendre</button><button class="pl" id="bs">Son : oui</button><button class="pl" id="fs">Plein écran</button></div><h3>Partir de</h3><div class="row" id="places2"></div><h3>Qualité d’image</h3><div class="row" id="ql"></div><h3>Commandes</h3><div class="keys"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>ZQSD</kbd> conduire<br><kbd>Espace</kbd> frein à main<br><kbd>C</kbd> caméra, souris pour regarder autour<br><kbd>R</kbd> remettre sur la route<br><kbd>P</kbd> photo : cacher l’affichage<br><kbd>H</kbd> klaxon, <kbd>Échap</kbd> pause</div></div>
+<div id="pause" class="scr off"><h2>Pause</h2><div class="row"><button class="go" id="res">Reprendre</button><button class="pl" id="bs">Son : oui</button><button class="pl" id="fs">Plein écran</button></div><h3>Ambiance</h3><div class="row" id="moods2"></div><h3>Partir de</h3><div class="row" id="places2"></div><h3>Qualité d’image</h3><div class="row" id="ql"></div><h3>Commandes</h3><div class="keys"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>ZQSD</kbd> conduire<br><kbd>Espace</kbd> frein à main<br><kbd>C</kbd> caméra, souris pour regarder autour<br><kbd>R</kbd> remettre sur la route<br><kbd>P</kbd> photo : cacher l’affichage<br><kbd>H</kbd> klaxon, <kbd>Échap</kbd> pause</div></div>
 <script type="module" src="/src/game.ts"></script>
 </body>
 </html>

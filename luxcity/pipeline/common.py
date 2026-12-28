@@ -86,3 +86,20 @@ class Height:
 
 def osm(): return pickle.load(open(D + 'osm.pkl', 'rb'))
 def load(n): return dict(np.load(D + n + '.npz', allow_pickle=True))
+
+# ---------------------------------------------------------------- nuit
+MAST, LANT = np.array([1., .80, .56]), np.array([1., .62, .30])          # teintes des lampes
+def lamps():
+    """Lampadaires : position de la source, puissance (cd relatives), type. Mêmes formules que src/night.ts."""
+    p = np.load(D + 'props.npy'); a = p[p[:, 0] == 0]; b = p[p[:, 0] == 1]
+    A = np.c_[a[:, 1] + 2.2 * np.cos(a[:, 4]) * a[:, 5], a[:, 2] + 2.2 * np.sin(a[:, 4]) * a[:, 5], a[:, 3] + 7.88 * a[:, 5]]; B = np.c_[b[:, 1:3], b[:, 3] + 3.27 * b[:, 5]]
+    return np.r_[A, B].astype('f8'), np.r_[np.zeros(len(A), int), np.ones(len(B), int)]
+def lampE(d, t):
+    """Intensité / distance² pour d = source - point (n, 3)."""
+    r2 = (d * d).sum(-1); r = np.sqrt(r2); c = d[..., 2] / np.maximum(r, 1e-6)                            # c > 0 : le point est sous la lampe
+    k = np.where(t == 0, 150 * np.clip(c * 1.15 + .1, .03, 1), 24 * np.clip(.62 + .38 * c, .2, 1)); f = np.clip((34 - r) / 14, 0, 1); return k * f * f * (3 - 2 * f) / np.maximum(r2, .5)
+def window_light(w):
+    """Allumage des fenêtres, 0 (éteinte) à 255 : par logement, par plateau de bureau, par vitrine."""
+    def h(*k): s = np.sin(sum(np.round(q) * m for q, m in zip(k, (12.9898, 78.233, 37.719)))) * 43758.5453; return s - np.floor(s)
+    t = w[:, 7].astype(int); one = h(w[:, 0] * 10, w[:, 1] * 10, w[:, 2] * 10); flat = h(w[:, 0] / 6, w[:, 1] / 6, w[:, 2] / 3.2); fl = h(w[:, 0] / 22, w[:, 1] / 22, w[:, 2] / 3.4)
+    p = np.select([t == 3, t == 4, t == 5, t == 7, t == 2], [np.where(fl < .42, .88, .10), .95, .45, .8, .5], np.where(flat < .5, .70, .10)); return np.where(one < p, 70 + 185 * h(w[:, 0] * 7, w[:, 1] * 7, w[:, 2] * 3), 0).astype(int)

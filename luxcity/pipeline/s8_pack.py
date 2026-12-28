@@ -1,7 +1,7 @@
 """Empaquetage : tuiles de 100 m, sommets de 24 octets, plans d'octets différenciés puis gzip."""
 import numpy as np, json, gzip, os, sys, pickle, cv2
 from common import *
-OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); CH = 100.0; bk = np.load(D + 'bake.npz'); IDX = dict(chunks={}, sun=bk['sun'].tolist(), yaw=float(bk['yaw']), origin=[OX, OY, OZ], zone=[X0 - OX, Y0 - OY, X1 - OX, Y1 - OY], step=STEP)
+OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); CH = 100.0; bk = np.load(D + 'bake.npz'); bn = np.load(D + 'bake_nuit.npz'); IDX = dict(chunks={}, sun=bk['sun'].tolist(), yaw=float(bk['yaw']), origin=[OX, OY, OZ], zone=[X0 - OX, Y0 - OY, X1 - OX, Y1 - OY], step=STEP)
 enc = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - .055)
 def planes(a):
     """Tableau 2D d'octets → plans différenciés (delta entre sommets voisins)."""
@@ -12,32 +12,33 @@ class Blob:
     def add(s, x): o = len(s.b); s.b += x; s.b += b'\0' * (-len(s.b) % 4); return o
 total = 0
 def mesh(name, group):
-    m = load(name); P = m['P']; I = m['I'].reshape(-1, 3).astype('i8'); C = np.c_[np.clip(enc(np.clip(m['C'][:, :3], 0, 1)) * 255 + .5, 0, 255), np.clip(m['C'][:, 3] * 128, 0, 255)].astype('u1'); BK = bk[name] if name != 'ground' else np.zeros((len(P), 4), 'u1'); N = np.c_[np.round(m['N'] / np.maximum(np.linalg.norm(m['N'], axis=1, keepdims=True), 1e-9) * 127), m['M']].astype('i1'); U = np.clip(np.round(m['U'] * 256), -32768, 32767).astype('i2')
+    m = load(name); P = m['P']; I = m['I'].reshape(-1, 3).astype('i8'); C = np.c_[np.clip(enc(np.clip(m['C'][:, :3], 0, 1)) * 255 + .5, 0, 255), np.clip(m['C'][:, 3] * 128, 0, 255)].astype('u1'); BK = bk[name] if name != 'ground' else np.zeros((len(P), 4), 'u1'); BN = bn[name] if name != 'ground' else np.zeros((len(P), 4), 'u1'); N = np.c_[np.round(m['N'] / np.maximum(np.linalg.norm(m['N'], axis=1, keepdims=True), 1e-9) * 127), m['M']].astype('i1'); U = np.clip(np.round(m['U'] * 256), -32768, 32767).astype('i2')
     if name == 'ground': U[:] = 0
     c = P[I].mean(1); k = np.floor((c[:, :2] + 800) / CH).astype(int); key = k[:, 0] * 64 + k[:, 1]; order = np.argsort(key, kind='stable'); ks, st = np.unique(key[order], return_index=True); st = np.append(st, len(order))
     for q, a, b in zip(ks, st[:-1], st[1:]):
-        cx, cy = (q // 64) * CH - 800 + CH / 2, (q % 64) * CH - 800 + CH / 2; t = I[order[a:b]]; u, inv = np.unique(t, return_inverse=True); inv = inv.reshape(-1, 3); X = np.round((P[u] - [cx, cy, 0]) * 256); X = np.clip(X, -32768, 32767).astype('i2'); row = np.concatenate([X.view('u1').reshape(len(u), 6), N[u].view('u1'), U[u].view('u1').reshape(-1, 4), C[u], BK[u]], 1)
+        cx, cy = (q // 64) * CH - 800 + CH / 2, (q % 64) * CH - 800 + CH / 2; t = I[order[a:b]]; u, inv = np.unique(t, return_inverse=True); inv = inv.reshape(-1, 3); X = np.round((P[u] - [cx, cy, 0]) * 256); X = np.clip(X, -32768, 32767).astype('i2'); row = np.concatenate([X.view('u1').reshape(len(u), 6), N[u].view('u1'), U[u].view('u1').reshape(-1, 4), C[u], BK[u], BN[u]], 1)
         w, first, iv = np.unique(row, axis=0, return_index=True, return_inverse=True); rk = np.argsort(np.argsort(first)); w = row[np.sort(first)]; inv = rk[iv.reshape(-1)][inv]; bad = (inv[:, 0] == inv[:, 1]) | (inv[:, 1] == inv[:, 2]) | (inv[:, 0] == inv[:, 2]); inv = inv[~bad]
         if not len(inv): continue
         # renumérote dans l'ordre d'usage : meilleur cache et meilleure compression
         fl = inv.reshape(-1); _, f = np.unique(fl, return_index=True); o = fl[np.sort(f)]; rm = np.empty(len(w), 'i8'); rm[o] = np.arange(len(o)); w = w[o]; inv = rm[inv]
         z = w[:, 4:6].copy().view('i2') / 256; IDX['chunks'].setdefault(f'{q // 64}_{q % 64}', dict(c=[cx, cy], m=[]))['m'].append((group, w, inv.reshape(-1), float(z.min()), float(z.max())))
 for n, g in (('ground', 'g'), ('buildings', 'b'), ('landmarks', 'b'), ('decals', 'd')): mesh(n, g)
-W = np.load(D + 'windows.npy'); wb = bk['windows']; kx, ky = np.floor((W[:, 0] + 800) / CH).astype(int), np.floor((W[:, 1] + 800) / CH).astype(int)
+W = np.load(D + 'windows.npy'); wb, wn = bk['windows'], bn['windows']; LIT = window_light(W); NU = bytearray(); kx, ky = np.floor((W[:, 0] + 800) / CH).astype(int), np.floor((W[:, 1] + 800) / CH).astype(int)
 for key, c in IDX['chunks'].items():
-    B = Blob(); L_ = []; a, b = map(int, key.split('_'))
+    B = Blob(); NB = Blob(); L_ = []; a, b = map(int, key.split('_'))
     for g in 'gbd':
         q = [m for m in c['m'] if m[0] == g]; fine = 0
         if not q: continue
         w = np.concatenate([m[1] for m in q]); off = np.cumsum([0] + [len(m[1]) for m in q]); i = np.concatenate([m[2] + o for m, o in zip(q, off)]).astype('i8'); xy = w[:, :6].copy().view('i2').astype('f8') / 256; tt = i.reshape(-1, 3); e = np.max([np.linalg.norm(xy[tt[:, a_]] - xy[tt[:, (a_ + 1) % 3]], axis=1) for a_ in range(3)], 0)
         if g == 'b': small = e < .7; i = np.concatenate([tt[~small], tt[small]]).reshape(-1); fine = int((~small).sum()) * 3                    # menus détails en fin d'index : ignorés au loin
-        L_.append(dict(g=g, n=len(w), i=len(i), q=fine or len(i), v=B.add(planes(w)), x=B.add(planes(d16(i)[:, None])), z=[min(m[3] for m in q), max(m[4] for m in q)]))
+        L_.append(dict(g=g, n=len(w), i=len(i), q=fine or len(i), v=B.add(planes(w[:, :22]) + b'\0' * (2 * len(w))), k=NB.add(planes(w[:, 22:])) if g != 'g' else -1, x=B.add(planes(d16(i)[:, None])), z=[min(m[3] for m in q), max(m[4] for m in q)]))
     s = np.nonzero((kx == a) & (ky == b))[0]; s = s[np.argsort(W[s, 7], kind='stable')]
     if len(s):
-        w = W[s]; f = np.stack([w[:, 0], w[:, 1], w[:, 2], np.arctan2(w[:, 4], w[:, 3]), w[:, 5], w[:, 6], w[:, 14], w[:, 15]], 1).astype('f4'); col = np.c_[enc(np.clip(w[:, 8:11], 0, 1)) * 255, w[:, 7], enc(np.clip(w[:, 11:14], 0, 1)) * 255, 0 * w[:, 7]].astype('u1'); tn = np.bincount(w[:, 7].astype(int), minlength=8).tolist(); c['w'] = dict(n=len(s), t=tn, f=B.add(planes(f)), c=B.add(planes(np.c_[col, wb[s]])))
-    c['m'] = L_; z = gzip.compress(bytes(B.b), 9, mtime=0); open(f'{OUT}/{key}.bin', 'wb').write(z); total += len(z)
+        w = W[s]; f = np.stack([w[:, 0], w[:, 1], w[:, 2], np.arctan2(w[:, 4], w[:, 3]), w[:, 5], w[:, 6], w[:, 14], w[:, 15]], 1).astype('f4'); col = np.c_[enc(np.clip(w[:, 8:11], 0, 1)) * 255, w[:, 7], enc(np.clip(w[:, 11:14], 0, 1)) * 255, LIT[s]].astype('u1'); tn = np.bincount(w[:, 7].astype(int), minlength=8).tolist(); c['w'] = dict(n=len(s), t=tn, f=B.add(planes(f)), c=B.add(planes(np.c_[col, wb[s]])), k=NB.add(planes(wn[s])))
+    c['m'] = L_; z = gzip.compress(bytes(B.b), 9, mtime=0); open(f'{OUT}/{key}.bin', 'wb').write(z); total += len(z); z = gzip.compress(bytes(NB.b), 9, mtime=0); c['k'] = [len(NU), len(z)]; NU += z
+open(f'{OUT}/nuit.bin', 'wb').write(NU); print('nuit', len(NU))
 H = np.load(D + 'H.npy'); h16 = np.round(H * 200).astype('i2'); d = h16.copy(); d[:, 1:] -= h16[:, :-1]; z = gzip.compress(planes(d.reshape(-1, 1)), 9, mtime=0); open(f'{OUT}/height.bin', 'wb').write(z); IDX['h'] = [H.shape[1], H.shape[0]]
-g = bk['ground'][::-1]; cv2.imwrite(f'{OUT}/bake.png', g[..., [2, 1, 0]]); cv2.imwrite(f'{OUT}/bakesun.png', g[..., 3])
+g = bk['ground'][::-1]; cv2.imwrite(f'{OUT}/bake.png', g[..., [2, 1, 0]]); cv2.imwrite(f'{OUT}/bakesun.png', g[..., 3]); g = bn['ground'][::-1]; cv2.imwrite(f'{OUT}/nuit.png', g[..., [2, 1, 0]]); cv2.imwrite(f'{OUT}/nuitlamp.png', g[..., 3])
 land = pickle.load(open(D + 'land.pkl', 'rb')); foot = pickle.load(open(D + 'foot.pkl', 'rb')); gr = pickle.load(open(D + 'ground.pkl', 'rb'))
 import shapely
 from shapely.geometry import box as sb, LineString

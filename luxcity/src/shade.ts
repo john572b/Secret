@@ -4,7 +4,11 @@ import { CSM } from 'three/examples/jsm/csm/CSM.js';
 
 export const G = {
   tA: { value: null as THREE.Texture | null }, tN: { value: null as THREE.Texture | null }, tBake: { value: null as THREE.Texture | null }, uZone: { value: new THREE.Vector4() },
-  uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uTime: { value: 0 }, uFar: { value: 220 }, uFogA: { value: new THREE.Color(0.62, 0.72, 0.86) }, uFogB: { value: new THREE.Color(1.5, 1.05, 0.68) }, uFogD: { value: 0.00034 }, uWet: { value: 0 },
+  uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uTime: { value: 0 }, uFar: { value: 220 }, uFogA: { value: new THREE.Color(0.62, 0.72, 0.86) }, uFogB: { value: new THREE.Color(1.5, 1.05, 0.68) }, uFogD: { value: 0.00034 }, uWet: { value: 0 }, uRain: { value: 0 },
+  /** 0 jour, 1 nuit. L'alpha des cartes de lumière vaut alors la part visible des lampadaires, non du soleil. */
+  uNight: { value: 0 }, uAmb: { value: 0.62 }, uFl: { value: 0.026 }, tLI: { value: null as THREE.Texture | null }, tLP: { value: null as THREE.Texture | null },
+  /** Voitures proches : phares (est, haut, sud, allumage) et cap (x, z, feux arrière). La première est celle du joueur. */
+  uHL: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uHD: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 };
 //               asph sett sett² trot gran ashl rust ramp old  plas slate gras for  cliff smal conc tile lawn rubl metal cop paint wat asph2
 export const SCALE = [4, 2, 1.6, 2, 2, 3.2, 3.2, 4, 4, 4, 2, 2, 2, 8, 2, 4, 3.2, 2, 3.2, 4, 3.2, 2, 8, 4];
@@ -26,14 +30,14 @@ export function patchChunks(): void {
 }
 
 const COMMON = /* glsl */`
-  uniform sampler2DArray tA, tN; uniform sampler2D tBake; uniform vec4 uZone; uniform vec3 uSunCol; uniform float uTime, uFar, uWet;
+  uniform sampler2DArray tA, tN; uniform sampler2D tBake; uniform vec4 uZone; uniform vec3 uSunCol; uniform float uTime, uFar, uWet, uRain, uNight, uAmb, uFl; uniform highp sampler2D tLI, tLP; uniform vec4 uHL[6], uHD[6];
   #define BAKED_SUN bakedSun
   #define AMBK 1.45
-  float bakedSun = 1.0; vec3 bakedE = vec3(0.0); float specOcc = 1.0;
+  float bakedSun = 1.0; vec3 bakedE = vec3(0.0); float specOcc = 1.0, lampVis = 1.0;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p) { return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.27 + vnoise(p * 4.1 + 3.3) * 0.15; }
-  vec4 groundBake(vec3 w) { vec2 q = (w.xz * vec2(1.0, -1.0) - uZone.xy) / (uZone.zw - uZone.xy); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.7, 0.8, 1.0, 1.0); vec4 b = texture2D(tBake, q); return vec4(b.rgb * b.rgb * 4.0, b.a); }
+  vec4 groundBake(vec3 w) { vec2 q = (w.xz * vec2(1.0, -1.0) - uZone.xy) / (uZone.zw - uZone.xy); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return mix(vec4(0.7, 0.8, 1.0, 1.0), vec4(0.03, 0.055, 0.12, 1.0), uNight); vec4 b = texture2D(tBake, q); return vec4(b.rgb * b.rgb * 4.0, b.a); }
 `;
 const NRM = /* glsl */`
   vec3 bump(vec3 N, vec3 P, vec2 uv, vec2 m, float k) { vec3 q0 = dFdx(P), q1 = dFdy(P); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, N), b = cross(N, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float s = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (m.x * s * k) + B * (m.y * s * k) + N); }
@@ -43,9 +47,20 @@ const LIGHTMAPS = /* glsl */`
     #ifdef BAKED
       irradiance += bakedE * PI;
     #else
-      { vec4 gb = groundBake(vWp); float up = clamp((vWp.y - vGy) / 22.0, 0.0, 1.0); float o = mix(clamp(dot(gb.rgb, vec3(0.3, 0.5, 0.2)) / 0.62, 0.05, 1.3), 1.0, up * up); vec3 nw = inverseTransformDirection(geometryNormal, viewMatrix);
-        irradiance += getIBLIrradiance(geometryNormal) * o * AMB * 1.35 + gb.rgb * PI * 0.35 * (0.5 - 0.5 * nw.y); specOcc = clamp(o, 0.0, 1.0); }
+      { vec4 gb = groundBake(vWp); float up = clamp((vWp.y - vGy) / 22.0, 0.0, 1.0); float o = mix(clamp(dot(gb.rgb, vec3(0.3, 0.5, 0.2)) / uAmb, 0.05, 1.3), 1.0, up * up); vec3 nw = inverseTransformDirection(geometryNormal, viewMatrix);
+        irradiance += getIBLIrradiance(geometryNormal) * o * AMB * 1.35 + gb.rgb * PI * mix(0.35 * (0.5 - 0.5 * nw.y), 0.7 * (1.0 - up), uNight); lampVis = mix(gb.a, 1.0, up); specOcc = clamp(o, 0.0, 1.0); }
     #endif
+  #endif
+  #if defined( RE_Direct )
+    if (uNight > 0.5) {
+      IncidentLight ll; ll.visible = true; ivec2 cc = ivec2(floor((vec2(vWp.x, -vWp.z) - uZone.xy) / 4.0)); vec4 id = cc.x < 0 || cc.y < 0 ? vec4(0.0) : texelFetch(tLI, cc, 0);
+      if (lampVis > 0.004) for (int i = 0; i < 4; i++) { if (id[i] < 0.5) break; vec4 lp = texelFetch(tLP, ivec2(int(id[i] + 0.5), 0), 0); vec3 v = lp.xyz - vWp; float r2 = dot(v, v), r = sqrt(r2); if (r > 33.5) continue; float c = v.y / max(r, 1e-3), f = clamp((34.0 - r) / 14.0, 0.0, 1.0);
+        float k = lp.w < 0.5 ? 150.0 * clamp(c * 1.15 + 0.1, 0.03, 1.0) : 24.0 * clamp(0.62 + 0.38 * c, 0.2, 1.0); ll.color = (lp.w < 0.5 ? vec3(1.0, 0.80, 0.56) : vec3(1.0, 0.62, 0.30)) * (k * f * f * (3.0 - 2.0 * f) / max(r2, 0.5) * lampVis); ll.direction = normalize((viewMatrix * vec4(v, 0.0)).xyz);
+        RE_Direct(ll, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }
+      for (int i = 0; i < 6; i++) { vec4 q = uHL[i], hd = uHD[i]; if (q.w < 0.01) continue; vec3 v = q.xyz - vWp; float r2 = dot(v, v); if (r2 > 3600.0) continue; float r = sqrt(r2), hz = max(length(v.xz), 0.05), az = -dot(v.xz, hd.xy) / hz, el = -v.y / hz, fd = clamp((60.0 - r) / 40.0, 0.0, 1.0);
+        float hb = smoothstep(0.42, 0.97, az) * mix(0.03, 1.0, smoothstep(0.035, -0.025, el)) * step(0.0, az); if (hb > 0.001) { ll.color = vec3(1.0, 0.95, 0.88) * (1100.0 * q.w * hb * fd / max(r2, 14.0)); ll.direction = normalize((viewMatrix * vec4(v, 0.0)).xyz); RE_Direct(ll, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }
+        if (hd.z > 0.0) { vec3 u = v - vec3(hd.x, -0.15, hd.y) * 4.25; float u2 = dot(u, u); if (u2 < 200.0) { float bk = smoothstep(-0.1, 0.6, dot(u.xz, hd.xy) / max(length(u.xz), 0.05)); ll.color = vec3(1.0, 0.045, 0.02) * (2.6 * hd.z * bk / max(u2, 0.4)) * clamp((14.0 - sqrt(u2)) / 8.0, 0.0, 1.0); ll.direction = normalize((viewMatrix * vec4(u, 0.0)).xyz); RE_Direct(ll, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); } } }
+    }
   #endif
   #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
     { float so = clamp(specOcc, 0.0, 1.0); radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * mix(so * so, 1.0, 0.06);
@@ -55,17 +70,17 @@ const LIGHTMAPS = /* glsl */`
     }
   #endif`;
 
-let csm: CSM | null = null; const mats = new Set<THREE.Material>();
+let csm: CSM | null = null, gen = 0; const mats = new Set<THREE.Material>();
 export function makeCSM(scene: THREE.Scene, cam: THREE.PerspectiveCamera, cascades: number, size: number, far: number, sun: THREE.Vector3): CSM {
   if (csm) { csm.remove(); csm.dispose(); }
-  csm = new CSM({ camera: cam, parent: scene, cascades, maxFar: far, mode: 'practical', shadowMapSize: size, lightDirection: sun.clone().negate(), lightIntensity: 1, lightNear: 1, lightFar: 900, lightMargin: 260, shadowBias: -0.00016 } as never); csm.fade = true;
+  gen++; csm = new CSM({ camera: cam, parent: scene, cascades, maxFar: far, mode: 'practical', shadowMapSize: size, lightDirection: sun.clone().negate(), lightIntensity: 1, lightNear: 1, lightFar: 900, lightMargin: 260, shadowBias: -0.00016 } as never); csm.fade = true;
   const L = THREE.ShaderChunk as Record<string, string>; const src = L.lights_fragment_begin;
   if (!src.includes('BAKED_SUN')) L.lights_fragment_begin = '#ifndef BAKED_SUN\n#define BAKED_SUN 1.0\n#endif\n' + src.replace(/getDirectionalLightInfo\( directionalLight, directLight \);/g, 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= BAKED_SUN;');
   for (const l of csm.lights) { l.shadow.normalBias = 0.05; l.shadow.radius = 1.1; }
   G.uFar.value = far; for (const m of mats) { hook(m); m.needsUpdate = true; }
   return csm;
 }
-type Hook = { vPars?: string; vMain?: string; vEnd?: string; fPars?: string; color?: string; normal?: string; rough?: string; emissive?: string; phys?: string; baked?: boolean; amb?: string; wp?: string };
+type Hook = { vPars?: string; vMain?: string; vEnd?: string; fPars?: string; color?: string; normal?: string; rough?: string; emissive?: string; phys?: string; baked?: boolean; amb?: string; wp?: string; end?: string };
 function hook(m: THREE.Material): void {
   const h = m.userData.h as Hook; csm!.setupMaterial(m as THREE.MeshStandardMaterial); const prev = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => {
@@ -75,9 +90,9 @@ function hook(m: THREE.Material): void {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vGy;\n#define AMB ${h.amb ?? '1.0'}\n${COMMON}${NRM}${h.fPars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${h.color ?? ''}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${h.rough ?? ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal ?? ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${h.phys ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS)
-      .replace('#include <opaque_fragment>', '{ vec3 o = outgoingLight; bool ok = o.r >= 0.0 && o.r < 6e4 && o.g >= 0.0 && o.g < 6e4 && o.b >= 0.0 && o.b < 6e4; if (!ok) outgoingLight = diffuseColor.r >= 0.0 && diffuseColor.r < 2.0 ? diffuseColor.rgb * 0.1 : vec3(0.02); }\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', '#ifdef WETG\n diffuseColor.a = 1.0;\n#endif\n{ vec3 o = outgoingLight; bool ok = o.r >= 0.0 && o.r < 6e4 && o.g >= 0.0 && o.g < 6e4 && o.b >= 0.0 && o.b < 6e4; if (!ok) outgoingLight = diffuseColor.r >= 0.0 && diffuseColor.r < 2.0 ? diffuseColor.rgb * 0.1 : vec3(0.02); }\n#include <opaque_fragment>' + (h.end ?? ''));
   };
-  m.customProgramCacheKey = () => (m.userData.key as string) + csm!.cascades;
+  m.customProgramCacheKey = () => `${m.userData.key as string}${csm!.cascades}_${gen}`;
 }
 export function register<T extends THREE.Material>(m: T, key: string, h: Hook, u: object = {}): T { m.userData.h = h; m.userData.key = key; m.userData.u = u; m.defines = { ...m.defines, ...(h.baked ? { BAKED: 1 } : {}) }; mats.add(m); if (csm) hook(m); return m; }
 
@@ -90,7 +105,7 @@ export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandar
     baked: true,
     vPars: 'attribute vec4 nl; attribute vec2 tuv; attribute vec4 col; attribute vec4 bk; varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw;',
     vMain: 'vec3 objectNormal = nl.xyz; vec3 P0 = position; vGy = 0.0; vT = tuv / 256.0; vC = vec4(pow(col.rgb, vec3(2.2)), col.a * 1.992); vB = vec4(bk.rgb * bk.rgb * 4.0, bk.a); vL = int(floor(nl.w * 127.0 + 0.5)); vNw = nl.xyz;',
-    fPars: `varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw; const float SC[24] = float[24](${SCALE.map((v) => v.toFixed(2)).join(',')}); vec3 nrT = vec3(0.5, 0.5, 0.8); vec2 uvT; float nK = 1.0; float gCliff = 0.0; bool isW = false; bool isMetal = false;`,
+    fPars: `varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw; const float SC[24] = float[24](${SCALE.map((v) => v.toFixed(2)).join(',')}); vec3 nrT = vec3(0.5, 0.5, 0.8); vec2 uvT; float nK = 1.0; float gCliff = 0.0; bool isW = false; bool isMetal = false; float wetM = 0.0, pud = 0.0;`,
     color: /* glsl */`
       { int l = vL; ${ground ? `vec2 uv = vWp.xz; vec3 an = abs(vNw); 
           if ((l == 11 || l == 12 || l == 13 || l == 17 || l == 3) && vNw.y < 0.80) { gCliff = smoothstep(0.80, 0.62, vNw.y); }` : 'vec2 uv = vT;'}
@@ -108,9 +123,14 @@ export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandar
         if (l == 0 || l == 23) a *= vec3(0.70, 0.70, 0.72); diffuseColor.rgb = a * 2.5 * vC.rgb;
         ${decal ? 'if (vL == 21) { float w = fbm(vWp.xz * 3.1) + 0.35 * vnoise(vWp.xz * 19.0); if (w < 0.30) discard; diffuseColor.rgb *= 0.75 + 0.35 * w; }' : ''}
         ${ground ? 'vec4 gb = groundBake(vWp); bakedE = gb.rgb; float bs = gb.a;' : 'bakedE = vB.rgb; float bs = vB.a;'}
-        float cavity = mix(1.0, clamp(dot(a, vec3(0.33)) / 0.4, 0.0, 1.0), 0.35); bakedE = sqrt(bakedE * bakedE + 0.026) * cavity * AMBK; bakedE = mix(vec3(dot(bakedE, vec3(0.2126, 0.7152, 0.0722))), bakedE, 0.72);
-        specOcc = clamp(dot(bakedE, vec3(0.3, 0.5, 0.2)) / 0.62, 0.0, 1.0); bakedSun = mix(1.0, smoothstep(0.15, 0.85, bs), smoothstep(uFar * 0.72, uFar * 0.95, dist)); }`,
-    rough: `roughnessFactor = clamp(nrT.z * vC.a, 0.05, 1.0); if (vL == 0 || vL == 1 || vL == 2 || vL == 3) roughnessFactor = mix(roughnessFactor, 0.82, 0.35); ${ground ? 'if (vL == 11 || vL == 12) roughnessFactor = 0.95; if (isW) roughnessFactor = 0.07;' : 'if (vL == 10) roughnessFactor = clamp(roughnessFactor * 0.85, 0.35, 1.0);'}`,
+        float cavity = mix(1.0, clamp(dot(a, vec3(0.33)) / 0.4, 0.0, 1.0), 0.35); bakedE = sqrt(bakedE * bakedE + uFl) * cavity * AMBK; bakedE = mix(vec3(dot(bakedE, vec3(0.2126, 0.7152, 0.0722))), bakedE, 0.72);
+        lampVis = ${ground ? 'bs' : '(l < 4 || l == 23) && vNw.y > 0.9 ? 1.0 : mix(0.16, 1.0, bs)'}; specOcc = clamp(dot(bakedE, vec3(0.3, 0.5, 0.2)) / uAmb, 0.0, 1.0); bakedSun = mix(1.0, smoothstep(0.15, 0.85, bs), smoothstep(uFar * 0.72, uFar * 0.95, dist));
+        ${`// sol mouillé : film d'eau partout, flaques dans les creux
+          if (uWet > 0.0 && !isW && vNw.y > 0.6${ground || decal ? '' : ' && (l < 5 || l == 23)'}) { float soft = l == 11 || l == 12 || l == 13 || l == 17 ? 1.0 : 0.0; float fl = smoothstep(0.985, 0.9985, vNw.y); vec2 pw = vWp.xz; float hol = fbm(pw * 0.11) * 0.75 + fbm(pw * 0.55 + 5.0) * 0.32 + (1.0 - dot(a, vec3(0.8))) * 0.10; pud = smoothstep(0.52, 0.60, hol) * fl * (1.0 - soft) * uWet; float film = uWet * (1.0 - soft) * smoothstep(0.80, 0.97, vNw.y);
+            diffuseColor.rgb *= mix(1.0, 0.52, max(film, 0.6 * soft * uWet)); diffuseColor.rgb *= mix(1.0, 0.72, pud); nK *= 1.0 - 0.92 * pud; wetM = film * mix(0.42, 1.0, pud); } if (isW) wetM = 0.9;
+          if (uNight > 0.5) for (int i = 0; i < 6; i++) { vec4 q = uHL[i]; if (q.w < 0.01 || abs(q.y - vWp.y) > 2.0) continue; vec2 e = vWp.xz - q.xz + uHD[i].xy * 2.1; vec2 lc = abs(vec2(dot(e, uHD[i].xy), dot(e, vec2(-uHD[i].y, uHD[i].x)))); float sh = smoothstep(2.5, 1.5, lc.x) * smoothstep(1.35, 0.55, lc.y) * 0.88; bakedE *= 1.0 - sh; lampVis *= 1.0 - sh; }`} }`,
+    end: '\n gl_FragColor.a = 1.0 - wetM;',
+    rough: `roughnessFactor = clamp(nrT.z * vC.a, 0.05, 1.0); if (vL == 0 || vL == 1 || vL == 2 || vL == 3) roughnessFactor = mix(roughnessFactor, 0.82, 0.35); ${ground ? 'if (vL == 11 || vL == 12) roughnessFactor = 0.95; if (isW) roughnessFactor = 0.07; if (wetM > 0.0 && !isW) roughnessFactor = mix(min(roughnessFactor, 0.36), 0.07, pud);' : 'if (wetM > 0.0) roughnessFactor = mix(0.34, 0.08, pud); if (vL == 10) roughnessFactor = clamp(roughnessFactor * 0.85, 0.35, 1.0);'}`,
     normal: `{ vec2 nm = nrT.xy * 2.0 - 1.0; float fadeN = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition)) * 0.7; ${ground ? 'normal = bump(normal, -vViewPosition, vWp.xz * vec2(1.0, 1.0), nm, nK * fadeN * 1.1);' : 'normal = bump(normal, -vViewPosition, uvT, nm, 1.0 * fadeN);'} }`,
     emissive: 'if (isMetal) { metalnessFactor = 0.75; } if (isW) { diffuseColor.rgb *= 0.6; }',
   });
@@ -131,7 +151,7 @@ export function kitMaterial(paint = true): THREE.MeshPhysicalMaterial {
     vPars: 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
     vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n' + LIMBS,
     fPars: 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
-    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk : 1.0); ${paint ? '' : ''}`,
+    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk * mix(1.0, 2.2, uNight) : mix(1.0, 1.6, uNight)); ${paint ? '' : ''}`,
     phys: paint ? '#ifdef USE_CLEARCOAT\n material.clearcoat *= max(step(0.5, vKm.z), 0.6 * smoothstep(0.42, 0.25, vKc.a));\n#endif' : '',
   }, { uPaint: { value: new THREE.Vector4(0.052, 0.056, 0.063, 1) }, uBrk: { value: 1 }, uCab: { value: 0 } });
 }
