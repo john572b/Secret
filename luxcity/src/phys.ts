@@ -32,13 +32,15 @@ export class Phys {
     const Z = this.Z, m = 2; for (const [p, nx, nz] of [[Z[0] + m + r - x, 1, 0], [x + r + m - Z[2], -1, 0], [Z[1] + m + r - N, 0, -1], [N + r + m - Z[3], 0, 1]]) if (p > 0) f(nx, nz, p, x - nx * r, -N - nz * r);
     const g = this.grid.get(this.key(x, N));
     if (g) for (const i of g) {
-      const k = i * 5, w = S[k + 4], zb = this.zb[i]; if (w ? y > zb + 1.1 || y < zb - 4 : y > zb + 30 || y < zb - 6) continue;
+      const k = i * 5, w = S[k + 4], zb = this.zb[i]; if (w === 2) continue; if (w ? y > zb + 1.1 || y < zb - 4 : y > zb + 30 || y < zb - 6) continue;
       const a = S[k], b = S[k + 1], ex = S[k + 2] - a, ey = S[k + 3] - b, L2 = ex * ex + ey * ey; if (L2 < 1e-6) continue; const t = Math.max(0, Math.min(1, ((x - a) * ex + (N - b) * ey) / L2)), px = a + ex * t, py = b + ey * t, dx = x - px, dy = N - py, q = Math.hypot(dx, dy), R = r + (w ? 0.3 : 0.05); if (q < R && q > 1e-5) f(dx / q, -dy / q, R - q, px, -py);
     }
     for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const h = this.poles.get(this.key(x + i * 2.2, N + j * 2.2)); if (!h || (i && this.key(x + i * 2.2, N) === this.key(x, N)) || (j && this.key(x, N + j * 2.2) === this.key(x, N))) continue; for (const o of h) { const P = this.PO, dx = x - P[o], dy = N - P[o + 1], R = r + P[o + 3], q = Math.hypot(dx, dy); if (q < R && q > 1e-5 && Math.abs(P[o + 2] - y) < 3) f(dx / q, -dy / q, R - q, P[o] + dx / q * P[o + 3], -(P[o + 1] + dy / q * P[o + 3])); } }
   }
-  /** Distance libre d'un rayon horizontal (caméra) avant une façade. */
+  /** Distance libre pour la caméra : trois rayons parallèles, pour ne pas raser un mur. */
+  clear(x: number, N: number, dx: number, dN: number, L: number, y: number): number { let b = L; for (const o of [-0.35, 0, 0.35]) b = Math.min(b, this.free(x + dN * o, N - dx * o, dx, dN, L, y)); return b; }
+  /** Distance libre d'un rayon horizontal avant une façade ; les passages couverts (type 2) comptent aussi. */
   free(x: number, N: number, dx: number, dN: number, L: number, y: number): number {
-    let best = L; const seen = new Set<number>(); for (let s = 0; s <= L; s += 2) for (const i of this.grid.get(this.key(x + dx * s, N + dN * s)) ?? []) { if (seen.has(i)) continue; seen.add(i); const k = i * 5, S = this.S, zb = this.zb[i]; if (S[k + 4] ? y > zb + 1 : y > zb + 25) continue; const ax = S[k] - x, ay = S[k + 1] - N, ex = S[k + 2] - S[k], ey = S[k + 3] - S[k + 1], D = dx * ey - dN * ex; if (Math.abs(D) < 1e-9) continue; const t = (ax * ey - ay * ex) / D, u = (ax * dN - ay * dx) / D; if (t > 0 && t < best && u >= 0 && u <= 1) best = t; } return best;
+    let best = L; const seen = new Set<number>(); for (let s = 0; s <= L; s += 2) for (const i of this.grid.get(this.key(x + dx * s, N + dN * s)) ?? []) { if (seen.has(i)) continue; seen.add(i); const k = i * 5, S = this.S, zb = this.zb[i]; if (S[k + 4] === 1 ? y > zb + 1 : y > zb + 25) continue; const ax = S[k] - x, ay = S[k + 1] - N, ex = S[k + 2] - S[k], ey = S[k + 3] - S[k + 1], D = dx * ey - dN * ex; if (Math.abs(D) < 1e-9) continue; const t = (ax * ey - ay * ex) / D, u = (ax * dN - ay * dx) / D; if (t > 0 && t < best && u >= 0 && u <= 1) best = t; } return best;
   }
 }

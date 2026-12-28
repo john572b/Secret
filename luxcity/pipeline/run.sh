@@ -1,6 +1,6 @@
 #!/bin/bash
 # Reconstruit le monde. Étapes au choix, dans cet ordre :
-#   extraits sol façades monuments plantes [quick] lumière paquet lointain textures objets arbres
+#   extraits sol façades monuments plantes [quick] lumière paquet lointain textures voiture rues objets arbres
 # « quick » réduit la qualité de la lumière pour un essai. « arbres » demande `npm run dev` en parallèle.
 cd "$(dirname "$0")"; P=${PYTHON:-/data/venv/bin/python}; O=../public; Q=""; set -e
 for s in "$@"; do case $s in
@@ -14,6 +14,8 @@ for s in "$@"; do case $s in
   paquet) $P s8_pack.py $O/w && $P s11_bundle.py $O/w;;
   lointain) $P s7_far.py $O/w;;
   textures) $P s6_textures.py $O/tex;;
+  voiture) $P s12_aceman.py .034;;
+  rues) $P s13_rues.py;;
   objets) $P s10_kits.py $O/w;;
   arbres) (cd .. && node tools/trees.cjs) && $P s9_atlas.py $O/w;;
   *) echo "étape inconnue : $s"; exit 1;;

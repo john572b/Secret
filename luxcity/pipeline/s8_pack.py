@@ -27,9 +27,11 @@ W = np.load(D + 'windows.npy'); wb = bk['windows']; kx, ky = np.floor((W[:, 0] +
 for key, c in IDX['chunks'].items():
     B = Blob(); L_ = []; a, b = map(int, key.split('_'))
     for g in 'gbd':
-        q = [m for m in c['m'] if m[0] == g]
+        q = [m for m in c['m'] if m[0] == g]; fine = 0
         if not q: continue
-        w = np.concatenate([m[1] for m in q]); off = np.cumsum([0] + [len(m[1]) for m in q]); i = np.concatenate([m[2] + o for m, o in zip(q, off)]).astype('i8'); L_.append(dict(g=g, n=len(w), i=len(i), v=B.add(planes(w)), x=B.add(planes(d16(i)[:, None])), z=[min(m[3] for m in q), max(m[4] for m in q)]))
+        w = np.concatenate([m[1] for m in q]); off = np.cumsum([0] + [len(m[1]) for m in q]); i = np.concatenate([m[2] + o for m, o in zip(q, off)]).astype('i8'); xy = w[:, :6].copy().view('i2').astype('f8') / 256; tt = i.reshape(-1, 3); e = np.max([np.linalg.norm(xy[tt[:, a_]] - xy[tt[:, (a_ + 1) % 3]], axis=1) for a_ in range(3)], 0)
+        if g == 'b': small = e < .7; i = np.concatenate([tt[~small], tt[small]]).reshape(-1); fine = int((~small).sum()) * 3                    # menus détails en fin d'index : ignorés au loin
+        L_.append(dict(g=g, n=len(w), i=len(i), q=fine or len(i), v=B.add(planes(w)), x=B.add(planes(d16(i)[:, None])), z=[min(m[3] for m in q), max(m[4] for m in q)]))
     s = np.nonzero((kx == a) & (ky == b))[0]; s = s[np.argsort(W[s, 7], kind='stable')]
     if len(s):
         w = W[s]; f = np.stack([w[:, 0], w[:, 1], w[:, 2], np.arctan2(w[:, 4], w[:, 3]), w[:, 5], w[:, 6], w[:, 14], w[:, 15]], 1).astype('f4'); col = np.c_[enc(np.clip(w[:, 8:11], 0, 1)) * 255, w[:, 7], enc(np.clip(w[:, 11:14], 0, 1)) * 255, 0 * w[:, 7]].astype('u1'); tn = np.bincount(w[:, 7].astype(int), minlength=8).tolist(); c['w'] = dict(n=len(s), t=tn, f=B.add(planes(f)), c=B.add(planes(np.c_[col, wb[s]])))
@@ -42,11 +44,11 @@ from shapely.geometry import box as sb, LineString
 S = []; U = shapely.union_all(foot).buffer(.02).simplify(.15).intersection(sb(X0 - 40, Y0 - 40, X1 + 40, Y1 + 40))
 for p in shapely.get_parts(U):
     for r in [p.exterior] + list(p.interiors): q = np.asarray(r.coords) - (OX, OY); S += np.c_[q[:-1], q[1:], np.zeros(len(q) - 1)].tolist()
-S += [[*q, 1] for q in land['col']]; S = np.array(S, 'f4'); CR = shapely.union_all([r['g'].buffer(min(r['w'] / 2, 1.9), cap_style='flat') for r in gr['R'] if r['h'] not in ('service', 'living_street')]); shapely.prepare(CR); hit = shapely.intersects(CR, shapely.linestrings(np.stack([S[:, :2], S[:, 2:4]], 1).astype('f8') + (OX, OY))); print('murs retirés des chaussées', int(hit.sum()), '/', len(S)); S[~hit].tofile(f'{OUT}/walls.bin'); np.load(D + 'trees.npy').tofile(f'{OUT}/trees.bin'); np.load(D + 'props.npy').tofile(f'{OUT}/props.bin')
+S += [[*q, 1] for q in land['col']]; S = np.array(S, 'f4'); CR = shapely.union_all([r['g'].buffer(min(r['w'] / 2, 1.9), cap_style='flat') for r in gr['R'] if r['h'] not in ('service', 'living_street')]); shapely.prepare(CR); hit = shapely.intersects(CR, shapely.linestrings(np.stack([S[:, :2], S[:, 2:4]], 1).astype('f8') + (OX, OY))); print('murs retirés des chaussées', int(hit.sum()), '/', len(S)); S[hit & (S[:, 4] == 0), 4] = 2; S = S[~hit | (S[:, 4] == 2)]; S.tofile(f'{OUT}/walls.bin'); np.load(D + 'trees.npy').tofile(f'{OUT}/trees.bin'); np.load(D + 'props.npy').tofile(f'{OUT}/props.bin')
 # carte des surfaces (1 m) : 1 chaussée, 2 pavé, 3 trottoir/place, 4 herbe, 5 bois, 6 eau
 from rasterio import features, transform
 cm = dict(asphalt=1, tram=1, sett=2, kerb=3, plaza=3, pave=3, path=3, grass=4, gm=4, rock=5, wood=5, water=6); R = features.rasterize([(g, cm[n]) for n, g in gr['cls'] if not g.is_empty], (Y1 - Y0, X1 - X0), transform=transform.from_origin(X0, Y1, 1, 1)); cv2.imwrite(f'{OUT}/surf.png', R)
-net = [dict(p=np.round(np.asarray(r['g'].coords) - (OX, OY), 2).tolist(), w=r['w'], n=r['n'], o=r['one'], h=r['h'], s=r['name'] or '') for r in gr['R']]; IDX.update(decks=land['decks'], net=net, tram=[(np.array(t) - (OX, OY)).round(2).tolist() for t in land['tram']], tramdeck=land['tramdeck'])
+net = [dict(p=np.round(np.asarray(r['g'].coords) - (OX, OY), 2).tolist(), w=r['w'], n=r['n'], o=r['one'], h=r['h'], s=r['name'] or '') for r in gr['R']]; IDX.update(decks=land['decks'], net=net, tram=[(np.array(t) - (OX, OY)).round(2).tolist() for t in land['tram']], tramdeck=land['tramdeck'], walk=pickle.load(open(D + 'walk.pkl', 'rb')))
 # plan de l'interface
 im = np.zeros((1100, 1200, 3), 'u1'); im[:] = (30, 27, 24); pal = {1: (78, 74, 70), 2: (88, 82, 74), 3: (58, 54, 50), 4: (46, 62, 44), 5: (38, 54, 36), 6: (110, 82, 52)}
 for k, c in pal.items(): im[R == k] = c

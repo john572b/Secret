@@ -81,7 +81,9 @@ def sweep(O, u, n, a, b, z, prof, layer, tint, rough=1.0):
         P = [p(s, o, h) for o, h in prof] + [p(s, 0, prof[0][1])]; I = [k for i in range(1, len(P) - 1) for k in ((0, i, i + 1) if sg < 0 else (0, i + 1, i))]; G.add(P, np.array([-u[0] * sg, -u[1] * sg, 0]), [(o, h) for o, h in prof] + [(0, 0)], layer, tint, I, rough)
 CORN = [(0, -.5), (.06, -.5), (.06, -.36), (.13, -.3), (.13, -.2), (.3, -.1), (.34, -.1), (.34, .03), (0, .06)]; GUT = [(.3, -.02), (.42, 0), (.46, .1), (.4, .12), (.0, .1)]
 
+AWN = ['#7d1f24', '#1f4a3c', '#22344f', '#c9b48a', '#3a3533', '#a4572c', '#e2d9c4']
 PART, NP = int(sys.argv[1]), int(sys.argv[2])
+EXT = [0.]
 stats = dict(modern=0, classic=0, stone=0, church=0, low=0); INFO = []
 for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
     if bi % NP != PART or ft.is_empty or ft.area < 6 or not ft.intersects(Z.buffer(30)): continue
@@ -120,7 +122,9 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
     if key == 'spuerkeess' : slate = srgb('#4a4d53')
     ridge = []
     for (V3, _, pc, t, ar), n in zip(F, no):
-        if n[2] < -.1: continue
+        if n[2] < -.1:                                                                    # dessous de porche, d'encorbellement ou d'avant-toit : ferme le volume
+            if V3[:, 2].min() > ground + 1.8: tt = t if (np.cross(V3[t[0, 1]] - V3[t[0, 0]], V3[t[0, 2]] - V3[t[0, 0]]) @ n) > 0 else t[:, ::-1]; G.add(V3, n, V3[:, :2], L['plaster'], S['wall'] * .85, tt)
+            continue
         if n[2] > .1:
             tt = t if (np.cross(V3[t[0, 1]] - V3[t[0, 0]], V3[t[0, 2]] - V3[t[0, 0]]) @ n) > 0 else t[:, ::-1]
             if n[2] > .985: G.add(V3, n, V3[:, :2], L['concrete'] if st == 'modern' else L['metal'], srgb('#8f8b84') if st == 'modern' else srgb('#6d7278'), tt)
@@ -128,6 +132,22 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
                 h = np.array([-n[1], n[0], 0]) / math.hypot(n[0], n[1]); s = np.cross(n, h); copper = (key == 'spuerkeess' and pc[2] > ground + 34) or (key in ('michel', 'eglise') and n[2] < .45 and ar < 60)
                 G.add(V3, n, np.stack([V3 @ h, V3 @ s], -1), L['copper'] if copper else L[rl], srgb('#5f9a80') if copper else slate, tt)
                 if st == 'classic' and ar > 14: k = np.argmax(V3[:, 2]); ridge.append((V3[k], h))
+    rr = np.random.default_rng(104729 * bi + 7)
+    for (V3, _, pc, t, ar), n in zip(F, no):
+        if st in ('classic', 'stone') and .45 < n[2] < .93 and ar > 22 and rr.random() < .75:   # fenêtres de toit affleurantes
+            h = np.array([-n[1], n[0], 0]) / math.hypot(n[0], n[1]); s = np.cross(n, h); q2 = np.stack([(V3 - pc) @ h, (V3 - pc) @ s], -1); pgR = unary_union([Polygon(q2[k]).buffer(.01) for k in t]).buffer(-.9); y = rr.uniform(-.5, .5)
+            for x in np.arange(-6, 6.1, 2.7)[:5]:
+                if pgR.is_empty or not pgR.contains(Point(x, y)) or rr.random() < .35: continue
+                o = pc + h * x + s * y; G.box(o, h * .42, s * .62, n * .09, L['metal'], srgb('#3a3d40'), .5); G.quad(*[o + n * .1 + h * a * .35 + s * b * .55 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], L['paint'], srgb('#20262d'), None, .05)
+        if n[2] > .985 and ar > 90 and st in ('modern', 'stone'):                                # toits plats : édicule technique, groupes froids, gaines
+            q2 = V3[:, :2] - pc[:2]; pgR = unary_union([Polygon(q2[k]).buffer(.01) for k in t]).buffer(-2.6); a = rr.uniform(0, 3.14) if ft.area < 0 else math.atan2(*(np.asarray(ft.minimum_rotated_rectangle.exterior.coords)[1] - np.asarray(ft.minimum_rotated_rectangle.exterior.coords)[0])[::-1]); e1 = np.array([math.cos(a), math.sin(a), 0]); e2 = np.array([-e1[1], e1[0], 0])
+            for k in range(int(min(9, 2 + ar / 110))):
+                b = pgR.bounds if not pgR.is_empty else None
+                if b is None: break
+                x, y = rr.uniform(b[0], b[2]), rr.uniform(b[1], b[3]); w, d, hh = ((2.2, 1.6, 2.3) if k == 0 and ar > 260 else (rr.uniform(.5, 1.3), rr.uniform(.45, .8), rr.uniform(.7, 1.3)))
+                if not pgR.contains(Point(x, y)): continue
+                o = np.array([pc[0] + x, pc[1] + y, pc[2]]); G.box(o, e1 * w, e2 * d, [0, 0, hh], L['metal'], srgb(['#a9adb0', '#8e9396', '#c2c4c4'][rr.integers(3)]), .7)
+                if k and rr.random() < .6: G.lathe(o + [0, 0, hh], [(min(w, d) * .75, 0), (min(w, d) * .75, .09), (min(w, d) * .6, .1), (0, .06)], L['metal'], srgb('#2c2f31'), 10, .6)
     if ridge and ft.area > 45:
         ridge.sort(key=lambda q: -q[0][2])
         for P, h in ridge[:1 + (r.random() < .45)]:
@@ -135,6 +155,7 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
             if ft.contains(Point(*(q + loc[:2]))): 
                 G.box([q[0], q[1], P[2] - 1.4], h * .27, np.array([-h[1], h[0], 0]) * .48, [0, 0, 2.5], L['rustic'] if r.random() < .5 else L['plaster'], trim * .8); G.box([q[0], q[1], P[2] + 1.1], h * .33, np.array([-h[1], h[0], 0]) * .54, [0, 0, .12], L['ashlar'], trim * .7)
                 for s in (-.24, .24): G.lathe([q[0] - h[1] * s, q[1] + h[0] * s, P[2] + 1.22], [(.11, 0), (.09, .42), (.12, .45), (.07, .45)], L['plaster'], srgb('#a8583c'), 8)
+    style = np.random.default_rng(15485863 + bi); quoin = st == 'classic' and style.random() < .45; dent = (st == 'stone' or style.random() < .3) and st != 'church'; mode = style.integers(3); fin_c = srgb(['#2e3236', '#8d8f8e', '#b7a88c', '#6b4a34', '#d6d4ce'][style.integers(5)]); fin_m = style.random() < .5
     # --- murs regroupés par plan
     grp = {}
     for (V3, _, pc, t, ar), n in zip(F, no):
@@ -146,6 +167,14 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
         un = unary_union(pgs).buffer(-.011, join_style='mitre').simplify(.03).buffer(0)
         for pg in (un.geoms if hasattr(un, 'geoms') else [un]):
             if pg.geom_type != 'Polygon' or pg.area < .15: continue
+            # le volume officiel a un fond plat : dans une pente, le mur s'arrête en l'air ; on le descend jusqu'au terrain
+            ring = np.asarray(shapely.orient_polygons(pg).exterior.coords); add = []
+            for (s0, y0), (s1, y1) in zip(ring[:-1], ring[1:]):
+                if s1 - s0 < .12 or (y0 + y1) / 2 > zlo + .8 or abs(y1 - y0) > .5: continue
+                e_ = np.linspace(s0, s1, max(2, int((s1 - s0) / 1.5) + 2)); q_ = np.array([O2 + u2 * s + n[:2] * .35 + loc[:2] for s in e_]); lo = float(hf(*q_.T).min())
+                if lo < min(y0, y1) - .05: add.append(Polygon([(s0, lo - .4), (s1, lo - .4), (s1, y1 + .02), (s0, y0 + .02)])); EXT[0] += (s1 - s0) * (min(y0, y1) - lo)
+            if add:
+                pg = unary_union([pg] + add).buffer(0); pg = max(pg.geoms, key=lambda g: g.area) if hasattr(pg, 'geoms') else pg
             a0, z0, a1, z1 = pg.bounds; wd = a1 - a0; u = np.array([u2[0], u2[1], (nx * 37.7 + ny * 17.3) % 5]); O = O2; ptxy = lambda s, o=.0: O + u2 * s + n[:2] * o + loc[:2]
             ss = np.linspace(a0 + .1, a1 - .1, max(2, int(wd / 2) + 2)); gp = np.array([ptxy(s, .7) for s in ss]); gz = hf(*gp.T) + .12; touch = z0 < gz.max() + 1.0
             oth = lambda s, z, o=.6: (lambda q: any(k != bi and foot[k].contains(Point(q)) for k in ftree.query(Point(q))) and top(*q)[0] > z - .3)(ptxy(s, o))
@@ -153,7 +182,7 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
                 front = wd > .75 and z1 - z0 > .8 and pg.area > .62 * wd * (z1 - z0); wall(O, u, n, pg, [], L['paint'] if front and st != 'modern' else L[rl], srgb('#d8d3c6') if front and st != 'modern' else slate)
                 if front: w, h = min(wd - .28, 1.5), min(pg.area / wd - .3, 1.7); (w > .4 and h > .45) and WIN.append([*(ptxy((a0 + a1) / 2, .0) - loc[:2]), z0 + .16, nx, ny, w, h, 6, *srgb('#d8d3c6'), *(frame if S['frame'][1] == 'f' else srgb('#ece9df')), r.random(), 0])
                 continue
-            lay_ = L[S['layer']]; tint = S['wall']; holes = []; doors = []; base = float(np.median(gz)) if touch else z0; street = touch and shapely.contains_xy(drive, *ptxy((a0 + a1) / 2, 3)); half = st != 'low' and wd > 1.6 and z1 - base > 2.2
+            wn = len(WIN); lay_ = L[S['layer']]; tint = S['wall']; holes = []; doors = []; base = float(np.median(gz)) if touch else z0; street = touch and shapely.contains_xy(drive, *ptxy((a0 + a1) / 2, 3)); half = st != 'low' and wd > 1.6 and z1 - base > 2.2
             if half and st != 'church':
                 is_shop = S['shops'] and street and wd > 3.5 and (shapely.contains_xy(ped, *ptxy((a0 + a1) / 2, 2)) and r.random() < .8 or len(shopT.query(LineString([ptxy(a0), ptxy(a1)]).buffer(5), 'intersects')) > 0)
                 H1 = z1 - base; top_ = z1 - (.75 if st != 'modern' else .5); nb = max(1, int((wd - .5) / S['bay'])); bay = (wd - .4) / nb; ww = min(S['ww'], bay - .35) if st != 'modern' or S['bay'] > 2 else bay - .09; zf = base; k = 0; door_i = nb // 2 if street and not is_shop and r.random() < .85 else -1; bi_ = r.integers(1, 3)
@@ -198,11 +227,61 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
                 for a, b in ((a0, a0 + .42), (a1 - .42, a1)):
                     zt = z1 - .45
                     if pg.contains(box(a + .05, base + 1, b - .05, zt - .1)) and not oth((a + b) / 2, zt): G.quad(p3(a, .035, base - .3), p3(b, .035, base - .3), p3(b, .035, zt), p3(a, .035, zt), L['rustic'], trim, [(a, 0), (b, 0), (b, zt - base + .3), (a, zt - base + .3)]); [G.quad(p3(x, .035 * (s < 0), base - .3), p3(x, .035 * (s > 0), base - .3), p3(x, .035 * (s > 0), zt), p3(x, .035 * (s < 0), zt), L['rustic'], trim) for x, s in ((a, 1), (b, -1))]
+            if touch and st in ('classic', 'stone') and wd > 3 and z1 - base > 6:               # cordons d'étage, chaînes d'angle, denticules, descente d'eau
+                lv = [base + S['gf'] - .12 + S['fl'] * q for q in range(1, int((z1 - 1.2 - base - S['gf']) / S['fl']) + 1)]
+                if style.random() < .55 and not balc:
+                    for z in lv:
+                        if pg.contains(box(a0 + .05, z - .02, a1 - .05, z + .2)) and not any(q[1] < z + .16 and q[3] > z for q in holes): sweep(O, u, n, a0, a1, z, [(0, 0), (.045, .02), (.045, .12), (0, .15)], L['ashlar'], trim)
+                if quoin and not pil:
+                    for a, sg in ((a0, 1), (a1, -1)):
+                        z = base + .7; q = 0
+                        while z < z1 - .75:
+                            w = .52 if q % 2 else .34; b0, b1 = (a, a + w) if sg > 0 else (a - w, a)
+                            if pg.contains(box(b0 + .02, z, b1 - .02, z + .36)) and not any(k[0] < b1 and k[2] > b0 and k[1] < z + .36 and k[3] > z for k in holes) and not oth((b0 + b1) / 2, z + .2): G.quad(p3(b0, .035, z), p3(b1, .035, z), p3(b1, .035, z + .34), p3(b0, .035, z + .34), L['ashlar'], trim, [(b0, z), (b1, z), (b1, z + .34), (b0, z + .34)]); G.quad(p3(b0, 0, z + .36), p3(b0, .035, z + .34), p3(b1, .035, z + .34), p3(b1, 0, z + .36), L['ashlar'], trim); e_ = b1 if sg > 0 else b0; G.quad(p3(e_, 0, z), p3(e_, .035, z), p3(e_, .035, z + .34), p3(e_, 0, z + .34), L['ashlar'], trim)
+                            z += .38; q += 1
+                if dent and pg.contains(box(a0 + .1, z1 - .62, a1 - .1, z1 - .4)) and not oth((a0 + a1) / 2, z1):
+                    for s in np.arange(a0 + .2, a1 - .15, .34): G.box(p3(s, .13, z1 - .3), np.array([*u2, 0]) * .08, n * .09, [0, 0, .17], L['ashlar'], trim)
+                if street and style.random() < .8:
+                    s = a0 + .16 if style.random() < .5 else a1 - .16; gl = float(hf(*ptxy(s, .3))) + .1
+                    if not oth(s, z1 - 1) and pg.contains(box(s - .05, gl + 1, s + .05, z1 - .7)): G.lathe(p3(s, .13, gl), [(.055, 0), (.055, z1 - .45 - gl)], L['metal'], srgb('#6a6f73'), 6, .6); [G.box(p3(s, .08, z), np.array([*u2, 0]) * .075, n * .08, [0, 0, .04], L['metal'], srgb('#4e5357')) for z in np.arange(gl + 1.2, z1 - 1, 3.1)]
+            if st == 'modern' and wd > 4 and z1 - base > 6 and not oth((a0 + a1) / 2, (base + z1) / 2):
+                zf = base + (S['gf'] if touch else 0); fl_ = []
+                while zf < z1 - 1.5: fl_.append(zf); zf += S['fl']
+                clear = lambda s0, s1, z, h: pg.contains(box(s0 + .02, z, s1 - .02, z + h))
+                if mode == 0:                                                               # nez de dalle filants
+                    for z in fl_: clear(a0, a1, z - .1, .3) and sweep(O, u, n, a0, a1, z - .12, [(0, 0), (.16, 0), (.16, .2), (0, .24)], L['metal' if fin_m else 'concrete'], fin_c)
+                elif mode == 1 and fl_:                                                     # lames verticales entre les travées
+                    nb = max(1, int((wd - .5) / S['bay'])); bay = (wd - .4) / nb
+                    for j in range(nb + 1): s = a0 + .2 + bay * j; clear(s - .06, s + .06, fl_[0], z1 - .5 - fl_[0]) and G.box(p3(s, .14, fl_[0] - .1), np.array([*u2, 0]) * .045, n * .16, [0, 0, z1 - .35 - fl_[0]], L['metal'], fin_c, .6)
+                elif fl_:                                                                    # allèges en retrait et montants plats
+                    for z in fl_: clear(a0, a1, z - .06, .16) and sweep(O, u, n, a0, a1, z - .06, [(0, 0), (.05, 0), (.05, .1), (0, .12)], L['metal'], fin_c * .7)
+                    for s in np.linspace(a0 + .15, a1 - .15, max(2, int(wd / 5.4) + 1)): clear(s - .1, s + .1, fl_[0], z1 - .5 - fl_[0]) and not any(q[0] < s + .16 and q[2] > s - .16 for q in holes) and G.box(p3(s, .06, fl_[0]), np.array([*u2, 0]) * .13, n * .07, [0, 0, z1 - .4 - fl_[0]], L[S['layer']], S['wall'] * .9)
+            for w0 in WIN[wn:]:                                                              # vitrines : store banne ou enseigne drapeau
+                if w0[7] != 4 or st == 'modern' and style.random() < .5: continue
+                s = (np.array(w0[:2]) - O) @ u2; w, zt = w0[5], w0[2] + w0[6]
+                if style.random() < .34:
+                    c = srgb(AWN[style.integers(len(AWN))]); z = zt + .12; d = 1.15; a, b = s - w / 2 - .05, s + w / 2 + .05
+                    if z < z1 - .3:
+                        ns = max(2, int(w / .32))
+                        for k in range(ns):
+                            x0, x1 = a + (b - a) * k / ns, a + (b - a) * (k + 1) / ns; cc = c if k % 2 or c.sum() > 1.6 else np.array([.78, .74, .66])
+                            for q in (0, 1): e = -.012 * q; P = [p3(x0, d, z - .62 + e), p3(x1, d, z - .62 + e), p3(x1, .02, z + e), p3(x0, .02, z + e)]; G.quad(*(P[::-1] if q else P), L['paint'], cc, None, .9)
+                            P = [p3(x0, d, z - .84), p3(x1, d, z - .84), p3(x1, d, z - .62), p3(x0, d, z - .62)]; G.quad(*P, L['paint'], cc, None, .9); G.quad(*P[::-1], L['paint'], cc, None, .9)
+                elif style.random() < .55:
+                    c = srgb(AWN[style.integers(len(AWN))]); x = s + w / 2 + .12; z = zt + .35
+                    if z < z1 - 1.2 and x < a1: G.box(p3(x, .42, z), np.array([*u2, 0]) * .04, n * .34, [0, 0, .62], L['paint'], c, .5); G.box(p3(x, .06, z + .28), np.array([*u2, 0]) * .02, n * .06, [0, 0, .05], L['metal'], srgb('#202223'))
             if z1 - base > 4 or not touch and wd > 3.2:                                     # corniche sur les bords hauts horizontaux
                 q = np.asarray(shapely.orient_polygons(pg).exterior.coords)
                 for (s0, y0), (s1, y1) in zip(q[:-1], q[1:]):
                     if s0 > s1 and abs(y0 - y1) < .06 and s0 - s1 > 1.2 and y0 > base + 3 and not oth((s0 + s1) / 2, y0):
                         if st == 'modern': sweep(O, u, n, s1 - .05, s0 + .05, y0, [(0, -.25), (.05, -.25), (.05, .12), (-.2, .12)], L['metal'], srgb('#77787a'))
                         else: sweep(O, u, n, s1 - .3, s0 + .3, y0, CORN, L['ashlar'], trim); sweep(O, u, n, s1 - .3, s0 + .3, y0, GUT, L['metal'], srgb('#5b6066'))
+    if H > 3 and ft.area > 14:                                                             # noyau plein, 90 cm derrière les façades : rien ne se voit à travers
+        zt = min([f[0][:, 2].min() for f, n in zip(F, no) if n[2] > .1 and f[4] > 4] or [eave]) - .4; zt = zt if zt > ground + 2.6 else ground + min(H, 6) * .7
+        for q in shapely.get_parts(shapely.orient_polygons(ft.buffer(-.9, join_style='mitre').simplify(.25))):
+            if q.geom_type != 'Polygon' or q.area < 4: continue
+            for rg in [q.exterior] + list(q.interiors):
+                c_ = np.asarray(rg.coords) - loc[:2]
+                for a_, b_ in zip(c_[:-1], c_[1:]): G.quad([*a_, ground - .5], [*b_, ground - .5], [*b_, zt], [*a_, zt], L['plaster'], np.array([.05, .046, .042]))
     INFO.append((bi, st, key, float(H), float(ground)))
-pickle.dump((G.merged(), np.array(WIN, 'f4'), INFO), open(D + f'bpart{PART}.pkl', 'wb')); print(PART, stats, len(WIN), flush=True)
+pickle.dump((G.merged(), np.array(WIN, 'f4'), INFO), open(D + f'bpart{PART}.pkl', 'wb')); print(PART, stats, len(WIN), 'murs prolongés', round(EXT[0]), 'm²', flush=True)

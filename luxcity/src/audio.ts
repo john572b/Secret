@@ -1,11 +1,11 @@
-// Son de synthèse : moteur (harmoniques calées sur le régime), roulement, vent, pluie, chocs, klaxon.
+// Son de synthèse : moteur électrique (sifflement calé sur le régime), roulement, vent, pluie, chocs, klaxon.
 export class Sound {
   private c: AudioContext | null = null; private master!: GainNode; private osc: OscillatorNode[] = []; private eg!: GainNode; private lp!: BiquadFilterNode; private n: Record<string, { g: GainNode; f: BiquadFilterNode }> = {}; private horn!: GainNode; volume = 0.7; private tick = 0;
   start(): void {
     if (this.c) { void this.c.resume(); return; }
     const c = this.c = new AudioContext(); this.master = c.createGain(); this.master.gain.value = this.volume; const comp = c.createDynamicsCompressor(); this.master.connect(comp).connect(c.destination);
     this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 600; this.eg = c.createGain(); this.eg.gain.value = 0; this.lp.connect(this.eg).connect(this.master);
-    ([[0.5, 0.5, 'sawtooth'], [1, 0.55, 'sawtooth'], [1.5, 0.22, 'square'], [2, 0.3, 'triangle'], [4, 0.1, 'sawtooth']] as [number, number, OscillatorType][]).forEach(([m, g, t], i) => { const o = c.createOscillator(), a = c.createGain(); o.type = t; o.detune.value = i * 4 - 7; a.gain.value = g; o.connect(a).connect(this.lp); o.start(); (o as OscillatorNode & { m: number }).m = m; this.osc.push(o); });
+    ([[1, 0.55, 'sine'], [2, 0.3, 'triangle'], [6, 0.16, 'sine'], [8, 0.1, 'sine'], [12, 0.045, 'sine']] as [number, number, OscillatorType][]).forEach(([m, g, t], i) => { const o = c.createOscillator(), a = c.createGain(); o.type = t; o.detune.value = i * 4 - 7; a.gain.value = g; o.connect(a).connect(this.lp); o.start(); (o as OscillatorNode & { m: number }).m = m; this.osc.push(o); });
     const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     for (const [k, t, f, q] of [['tyre', 'bandpass', 320, 0.6], ['wind', 'lowpass', 700, 0.4], ['rain', 'highpass', 2200, 0.3], ['skid', 'bandpass', 1050, 3.5], ['gravel', 'bandpass', 900, 0.7], ['hit', 'lowpass', 260, 1], ['amb', 'bandpass', 3400, 2]] as [string, BiquadFilterType, number, number][]) { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; s.loop = true; s.playbackRate.value = 0.8 + Math.random() * 0.4; fl.type = t; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(0, Math.random()); this.n[k] = { g, f: fl }; }
     this.horn = c.createGain(); this.horn.gain.value = 0; for (const f of [392, 494]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; const a = c.createGain(); a.gain.value = 0.12; o.connect(a).connect(this.horn); o.start(); } this.horn.connect(this.master);
@@ -14,8 +14,8 @@ export class Sound {
   pause(p: boolean): void { if (this.c) void (p ? this.c.suspend() : this.c.resume()); }
   update(rpm: number, load: number, speed: number, slip: number, loose: boolean, rain: number, inside: boolean, horn: boolean, crash: number, blink: boolean, night: number): void {
     const c = this.c; if (!c || c.state !== 'running') return; const t = c.currentTime, S = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k), v = Math.abs(speed), m = inside ? 0.55 : 1;
-    const f = rpm / 60 * 2; for (const o of this.osc) S(o.frequency, f * (o as OscillatorNode & { m: number }).m, 0.03);
-    S(this.lp.frequency, (260 + rpm * 0.28 + load * 1500) * (inside ? 0.6 : 1)); S(this.eg.gain, (0.05 + 0.11 * load + rpm / 90000) * m);
+    const f = 38 + rpm / 60; for (const o of this.osc) S(o.frequency, f * (o as OscillatorNode & { m: number }).m, 0.03);
+    S(this.lp.frequency, (500 + rpm * 0.32 + load * 1600) * (inside ? 0.7 : 1)); S(this.eg.gain, (rpm < 30 ? 0.008 : 0.03 + 0.1 * load + Math.min(0.05, rpm / 160000)) * m);
     S(this.n.tyre.g.gain, Math.min(0.2, v * 0.0045) * m); S(this.n.tyre.f.frequency, 180 + v * 11); S(this.n.wind.g.gain, Math.min(0.34, (v / 55) ** 2 * 0.3) * m); S(this.n.rain.g.gain, rain * (inside ? 0.09 : 0.055));
     S(this.n.skid.g.gain, loose ? 0 : Math.min(0.16, slip * 0.16) * Math.min(1, v / 5)); S(this.n.gravel.g.gain, loose ? Math.min(0.24, v * 0.014 + slip * 0.1) : 0); S(this.n.amb.g.gain, 0.006 * (1 - night) * (1 - rain) * (0.5 + 0.5 * Math.sin(t * 7) * Math.sin(t * 1.3)));
     S(this.horn.gain, horn ? 1 : 0, 0.01); if (crash > 1) { this.n.hit.g.gain.setValueAtTime(Math.min(1, crash * 0.09), t); this.n.hit.g.gain.setTargetAtTime(0, t + 0.02, 0.09); }

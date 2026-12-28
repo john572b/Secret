@@ -1,5 +1,5 @@
 // Dynamique du véhicule : corps rigide à 6 degrés de liberté, quatre roues suspendues par rayon,
-// pneus à courbe de glissement et ellipse d'adhérence, chaîne cinématique avec boîte automatique.
+// pneus à courbe de glissement et ellipse d'adhérence, moteur électrique à rapport unique et récupération.
 // Repère : X = est, Y = altitude, Z = -nord. Positions en double précision (LUREF absolu).
 import { newContact, type Contact, type Phys } from './phys.ts';
 
@@ -8,8 +8,11 @@ export interface Input { throttle: number; brake: number; steer: number; handbra
 export interface Spec {
   name: string; mass: number; wheelbase: number; track: number; cgH: number; len: number; width: number; height: number; radius: number;
   torque: [number, number][]; gears: number[]; final: number; redline: number; cd: number; brake: number; driveFront: number; mu: number; steerMax: number;
+  /** Freinage par récupération au lever de pied (N). */
+  regen: number;
 }
-export const CAR: Spec = { name: 'Concept', mass: 1460, wheelbase: 2.778, track: 1.92, cgH: 0.44, len: 4.36, width: 2.0, height: 1.16, radius: 0.381, torque: [[800, 220], [1600, 390], [3000, 440], [5200, 420], [6900, 330], [7400, 180]], gears: [3.5, 2.2, 1.55, 1.18, 0.94, 0.76], final: 3.7, redline: 7200, cd: 0.36, brake: 17500, driveFront: 0.3, mu: 1.14, steerMax: 0.6 };
+/** MINI John Cooper Works Aceman : 190 kW, 350 N·m, traction avant, rapport unique. Rapport de réduction, masse en charge et Cx estimés. */
+export const CAR: Spec = { name: 'MINI John Cooper Works Aceman', mass: 1820, wheelbase: 2.606, track: 1.54, cgH: 0.5, len: 4.079, width: 1.754, height: 1.514, radius: 0.331, torque: [[0, 350], [5184, 350], [6000, 302], [7500, 242], [10000, 181], [14270, 127], [14600, 0]], gears: [8.9], final: 1, redline: 14300, cd: 0.31, brake: 21500, driveFront: 1, mu: 1.14, steerMax: 0.62, regen: 2900 };
 
 export interface Wheel { sx: number; sz: number; comp: number; vcomp: number; load: number; spin: number; angle: number; steer: number; ground: boolean; slip: number; surf: number; c: Contact; lat: number }
 export const DT = 1 / 120;
@@ -27,6 +30,7 @@ export class Vehicle {
   w: V3 = [0, 0, 0];                                      // vitesse angulaire, repère monde
   wheels: Wheel[];
   gear = 1; rpm = 900; steer = 0; shift = 0; wet = 0; throttle = 0; braking = false;
+  power = 0;                                              // −1..1 : récupération ou puissance délivrée
   onRoad = false;
   crash = 0;                                              // impulsion du dernier choc, pour le son
   lost = false;                                           // aucune donnée sous le véhicule
@@ -77,11 +81,10 @@ export class Vehicle {
     const rate = (Math.abs(tgt) < Math.abs(this.steer) ? 3.2 : 1.9) * dt;
     this.steer += Math.max(-rate, Math.min(rate, tgt - this.steer));
     // chaîne cinématique
-    const ratio = inp.reverse ? -3.4 * S.final : S.gears[this.gear - 1] * S.final;
+    const ratio = inp.reverse ? -S.gears[0] * S.final : S.gears[this.gear - 1] * S.final;
     let ws = 0; for (const h of this.wheels) ws += h.spin * (h.sz < 0 ? S.driveFront : 1 - S.driveFront) / 2;
     const rpmW = Math.abs(ws * ratio) * 9.549;
-    const idle = 850 + inp.throttle * 1300;
-    this.rpm += (Math.max(idle, rpmW) - this.rpm) * Math.min(1, dt * 14);
+    this.rpm += (rpmW - this.rpm) * Math.min(1, dt * 14);
     if (this.shift > 0) this.shift -= dt;
     else if (!inp.reverse) {
       const up = S.redline * (0.55 + 0.4 * inp.throttle), dn = S.redline * (0.24 + 0.24 * inp.throttle);
@@ -92,10 +95,11 @@ export class Vehicle {
       const [r0, t0] = S.torque[i - 1], [r1, t1] = S.torque[i];
       if (this.rpm <= r1 || i === S.torque.length - 1) { tq = t0 + (t1 - t0) * Math.max(0, Math.min(1.2, (this.rpm - r0) / (r1 - r0))); break; }
     }
-    if (this.rpm > S.redline) tq = 0;
+    if (this.rpm > S.redline || (inp.reverse && this.rpm > 2400)) tq = 0;
     const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88;
-    const engBrk = (1 - inp.throttle) * 0.09 * 300 * Math.abs(ratio) * Math.min(1, Math.abs(vf) / 4);
-    this.throttle = inp.throttle; this.braking = inp.brake > 0.02;
+    const engBrk = inp.throttle > 0.02 ? 0 : S.regen * S.radius * Math.min(1, Math.abs(vf) / 3);          // couple de récupération aux roues motrices
+    this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / 190 : -engBrk / S.radius * Math.abs(vf) / 190e3;
+    this.throttle = inp.throttle; this.braking = inp.brake > 0.02 || (engBrk > 0 && Math.abs(vf) > 5);
 
     let Fx = 0, Fy = -9.81 * m, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
     // résistance de l'air

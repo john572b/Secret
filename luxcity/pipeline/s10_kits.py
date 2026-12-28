@@ -1,4 +1,4 @@
-"""Objets instanciables : voiture (CarConcept, Khronos, CC BY 4.0), mobilier Poly Haven (CC0), tram, feux, parasols modélisés ici."""
+"""Objets instanciables : voitures, passants et mobilier modélisés ici, plus quelques pièces Poly Haven (CC0)."""
 import bpy, numpy as np, json, gzip, sys, math, mathutils
 from common import *
 O = sys.argv[1]; K = {}; S = D + 'src/'
@@ -31,21 +31,16 @@ def img(m):
             if n.image.name not in IM: w, h = n.image.size; a = np.empty(w * h * 4, 'f4'); n.image.pixels.foreach_get(a); a = a.reshape(h, w, 4)[..., :3]; IM[n.image.name] = np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4) if n.image.colorspace_settings.name == 'sRGB' else a
             return IM[n.image.name]
 IM = {}
-# --- voiture
-reset(); bpy.ops.import_scene.gltf(filepath=S + 'CarConcept.glb'); ob = [o for o in bpy.data.objects if o.type == 'MESH']; W4 = np.array([1, 1, 1.])
-def carcol(m, o):
-    t = {'Paint 1': (W4, .32, .35, 0, 1), 'Paint 2': (W4 * .012, .35, .2, 0, 0), 'Glass': (W4 * .008, .03, .0, 0, 0), 'Tire': (W4 * .012, .85, 0, 0, 0), 'Rim1': (W4 * .55, .25, 1, 0, 0), 'Rim2': (W4 * .03, .35, .8, 0, 0), 'Disc': (W4 * .4, .35, 1, 0, 0), 'Brakelight': (np.array([.75, .012, .01]), .2, 0, .06, 0), 'Brake': (np.array([.6, .02, .01]), .4, 0, 0, 0), 'Headlight': (np.array([1., .96, .88]), .1, 0, .35, 0), 'Signallight': (np.array([.9, .30, .02]), .2, 0, .02, 0), 'Interior 1': (W4 * .02, .8, 0, 0, 0), 'Interior 2': (W4 * .05, .8, 0, 0, 0), 'Interior 3': (np.array([.25, .03, .03]), .6, 0, 0, 0), 'License': (W4 * .7, .5, 0, 0, 0), 'Mirror': (W4 * .8, .03, 1, 0, 0), 'Hardware': (W4 * .3, .3, 1, 0, 0), 'Mechanical': (W4 * .06, .5, .7, 0, 0), 'Dashboard': (W4 * .02, .6, 0, 0, 0), 'Panel': (W4 * .02, .5, .2, 0, 0), 'Floormat': (W4 * .02, .95, 0, 0, 0)}
-    for k, v in t.items():
-        if m.startswith(k): return v
-    return (W4 * .03, .6, 0, 0, 0)
-wheels = {k: [o for o in ob if (lambda q=o: any(q.name.startswith(z) for z in (k,)) or (q.parent and q.parent.name.startswith(k)))()] for k in ('WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR')}; allw = [o for v in wheels.values() for o in v]; print({k: [o.name for o in v] for k, v in wheels.items()})
-ctr = {k: sum((np.array(o.matrix_world @ mathutils.Vector(c)) for o in v for c in o.bound_box), np.zeros(3)) / (8 * len(v)) for k, v in wheels.items() if v}; print({k: c.round(3).tolist() for k, c in ctr.items()}); body = [o for o in ob if o not in allw and o.name != 'Axles']; glass = [o for o in body if any(s.material and s.material.name.startswith('Glass') for s in o.material_slots)]
-P, N, C = arrays([o for o in body if o not in glass], carcol); put('car_body', P, N, C); P, N, C = arrays(glass, carcol); put('car_glass', P, N, C)
-if ctr: P, N, C = arrays(wheels['WheelRearL'], carcol); w0 = (P.min(0) + P.max(0)) / 2; put('car_wheel', P - w0, N, C); print('moyeu', w0)
-ext = [o for o in ob if not o.name.startswith(('Interior', 'Engine', 'BodyHoodInterior', 'BodyHoodUnder', 'BodyWindshieldWipers')) or o.name == 'InteriorFloor']
-for nm, tgt in (('parked0', 16000), ('parked1', 2200)):
-    tot = sum(len(o.data.loops) / 3 for o in ext); P, N, C = arrays(ext, carcol, dec=min(1, tgt / tot)); put(nm, P, N, C)
-np.save(D + 'carctr.npy', np.array([ctr[k] for k in ('WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR')]))
+W4 = np.array([1, 1, 1.])
+# --- MINI JCW Aceman (s12) et vie de la rue (s13), modélisés ici
+A = np.load(D + 'aceman.npz')
+for k in ('body', 'glass', 'wheel', 'steer'): put('car_' + k, *(A[f'{k}_{c}'] for c in 'PNC'))
+def light(name, P, N, C, tgt):
+    """Copie allégée, soudée par position : sert d'ombre portée."""
+    reset(); u, i = np.unique(np.round(P, 4), axis=0, return_inverse=True); t = i.reshape(-1, 3); t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; m = bpy.data.meshes.new('l'); m.from_pydata(u.tolist(), [], t.tolist()); o = bpy.data.objects.new('l', m); bpy.context.collection.objects.link(o); put(name, *arrays([o], lambda m, o: (W4 * .05, .6, 0, 0, 0), dec=tgt / len(t)))
+light('car_shade', A['body_P'], A['body_N'], A['body_C'], 14000)
+R = np.load(D + 'rues.npz')
+for k in sorted({n[:-2] for n in R.files}): put(k, *(R[f'{k}_{c}'] for c in 'PNC'))
 # --- Poly Haven
 def ph(m, name, sel=None, dec=1, col=None, scale=1):
     reset(); bpy.ops.import_scene.gltf(filepath=f'{S}mod/{m}/{m}.gltf'); q = [o for o in bpy.data.objects if o.type == 'MESH' and (sel is None or sel(o.name))]; IM.clear(); P, N, C = arrays(q, col or (lambda m, o: (W4, .6, 0, 0, 0)), dec=dec, tex=None if col else img); put(name, P * scale, N, C)
@@ -100,4 +95,4 @@ G = tram(); m = G.merged(); i = m['I']; e = np.where(m['M'] == L['paint'], .5, 0
 B = bytearray(); J = {}
 from s8_planes import planes
 for k, (u, i) in K.items(): o = len(B); B += planes(u); p = len(B); d = i.astype('i8').copy(); d[1:] -= i[:-1]; B += planes(((d << 1) ^ (d >> 63)).astype('u4')[:, None]); J[k] = dict(n=len(u), i=len(i), v=o, x=p)
-J['ctr'] = np.load(D + 'carctr.npy')[:, [0, 2, 1]].__mul__((1, 1, -1)).tolist(); open(f'{O}/kit.bin', 'wb').write(gzip.compress(bytes(B), 9, mtime=0)); json.dump(J, open(f'{O}/kit.json', 'w')); print(len(gzip.compress(bytes(B))) // 1024, 'ko')
+t = math.radians(68); X = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]]); J['steer'] = (X @ np.array([[-1, 0, 0], [0, -math.cos(t), math.sin(t)], [0, math.sin(t), math.cos(t)]]) @ X.T).round(5).tolist(); J['steerAt'] = [.365, .915, .188]; open(f'{O}/kit.bin', 'wb').write(gzip.compress(bytes(B), 9, mtime=0)); json.dump(J, open(f'{O}/kit.json', 'w')); print(len(gzip.compress(bytes(B))) // 1024, 'ko')

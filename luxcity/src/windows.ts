@@ -5,7 +5,10 @@ import { register } from './shade.ts';
 // parties : 0 encadrement pierre, 1 menuiserie, 2 vitre, 3 volet, 4 ferronnerie, 5 store, 6 enseigne, 7 porte pleine
 class B {
   p: number[] = []; n: number[] = []; a: number[] = []; k: number[] = []; i: number[] = [];
-  quad(v: number[][], an: number[][], n: number[], part: number): void { const o = this.p.length / 3; for (let q = 0; q < 4; q++) { this.p.push(...v[q]); this.a.push(...an[q]); this.n.push(...n); this.k.push(part); } this.i.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+  quad(v: number[][], an: number[][], n: number[], part: number): void { const o = this.p.length / 3; for (let q = 0; q < 4; q++) { this.p.push(...v[q]); this.a.push(...an[q]); this.n.push(...n); this.k.push(part); }
+    // la normale voulue fixe le sens des triangles : une face à l'envers serait invisible et ouvrirait un jour dans le mur
+    const c = v.map((q, i) => [an[i][0] * 1.6 + q[0], an[i][1] * 2.2 + q[1], q[2]]); let s = 0; for (const [i, j, k] of [[0, 1, 2], [0, 2, 3]]) { const e = [0, 1, 2].map((t) => c[j][t] - c[i][t]), f = [0, 1, 2].map((t) => c[k][t] - c[i][t]); s += (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2]; }
+    if (s >= 0) this.i.push(o, o + 1, o + 2, o, o + 2, o + 3); else this.i.push(o, o + 2, o + 1, o, o + 3, o + 2); }
   /** Boîte entre deux coins ; chaque coin est ancré (ax, ay) en fraction de l'ouverture + décalage métrique. */
   box(ax0: number, x0: number, ay0: number, y0: number, z0: number, ax1: number, x1: number, ay1: number, y1: number, z1: number, part: number, faces = 'flrtb'): void {
     const X = [[ax0, x0], [ax1, x1]], Y = [[ay0, y0], [ay1, y1]], Z = [z0, z1], V = (i: number, j: number, k: number) => [X[i][1], Y[j][1], Z[k]], A = (i: number, j: number) => [X[i][0], Y[j][0]];

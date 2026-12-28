@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { G, kitMaterial, register } from './shade.ts';
 import { BASE, getBin, loadTex, unplane } from './world.ts';
 
-const TINT = [[1.25, 1.12, 0.62], [1.45, 1.18, 0.60], [1.5, 1.1, 0.5], [1.2, 1.15, 0.7], [0.85, 1.0, 0.8]];
+const TINT = [[0.86, 1.02, 0.58], [0.98, 1.08, 0.56], [1.04, 0.98, 0.50], [0.82, 1.02, 0.62], [0.72, 0.92, 0.76]];
 const LEAF = `{ float bark = step(vBk, 0.5); if (bark > 0.5) { diffuseColor = vec4(vec3(0.105, 0.085, 0.066) * (0.6 + 0.8 * fbm(vec2(vWp.x + vWp.z, vWp.y * 0.35) * 9.0)), 1.0); } else { diffuseColor.rgb *= vTn; } vec4 gb = groundBake(vWp); bakedSun = mix(1.0, max(smoothstep(0.15, 0.85, gb.a), smoothstep(5.0, 14.0, vWp.y - vGy)), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); vLeaf = 1.0 - bark; }`;
-const SSS = '{ vec3 sv = normalize((viewMatrix * vec4(uSunV, 0.0)).xyz), vv = normalize(vViewPosition); float tr = pow(clamp(dot(-vv, sv) * 0.5 + 0.5, 0.0, 1.0), 3.0) * 0.55 + 0.10; totalEmissiveRadiance += vLeaf * diffuseColor.rgb * vec3(1.15, 1.25, 0.35) * uSunCol * tr * 0.16 * bakedSun * smoothstep(0.0, 9.0, vWp.y - vGy); }';
+const SSS = '{ vec3 sv = normalize((viewMatrix * vec4(uSunV, 0.0)).xyz), vv = normalize(vViewPosition); float tr = pow(clamp(dot(-vv, sv) * 0.5 + 0.5, 0.0, 1.0), 3.0) * 0.55 + 0.10; totalEmissiveRadiance += vLeaf * diffuseColor.rgb * vec3(1.0, 1.25, 0.35) * uSunCol * tr * 0.10 * bakedSun * smoothstep(0.0, 9.0, vWp.y - vGy); }';
 interface Rec { ratio: number; cy: number; lod: { n: number; i: number; nb: number; p: number; nr: number; u: number; x: number }[] }
 const _f = new THREE.Vector3(), _seen = new WeakMap<object, number>();
 /** Cône horizontal de la caméra, élargi ; renvoie [dx, dz, cosinus limite]. */
@@ -33,7 +33,7 @@ export class Trees {
         vU = vec2((k + 0.004 + uv.x * 0.992) / 8.0, 1.0 - (sp * 2.0 + up + 1.0 - (0.004 + uv.y * 0.992)) / 10.0); vTn = uT[int(sp + 0.5)] * (0.72 + 0.56 * fract(iB.w * 7.3)); vTn *= mix(vec3(1.0), vec3(1.12, 1.0, 0.75), fract(iB.w * 31.1)); float cs = cos(rot), sn = sin(rot); vX = vec3(cs, 0.0, -sn); vY = vec3(0.0, 1.0, 0.0); vZ = vec3(sn, 0.0, cs); vec3 objectNormal = vec3(0.0, 1.0, 0.0); vRot = rot; vGy = c.y;`,
       wp: '#include <project_vertex>\nvWp = transformed;',
       fPars: 'varying vec2 vU; varying vec3 vTn, vX, vY, vZ; varying float vRot; uniform sampler2D tC, tNr; uniform vec3 uSunV; float vLeaf = 1.0; vec3 bn;',
-      color: `{ vec4 t = texture2D(tC, vU); float a = t.a; float w = fwidth(a); if (a < 0.40) discard; bn = texture2D(tNr, vU).xyz * 2.0 - 1.0; bn = normalize(vX * bn.x + vY * bn.y + vZ * bn.z); diffuseColor = vec4(t.rgb * vTn, 1.0); vec4 gb = groundBake(vWp); bakedSun = max(smoothstep(0.15, 0.85, gb.a), smoothstep(4.0, 12.0, vWp.y - vGy)) * (0.55 + 0.45 * smoothstep(-0.1, 0.7, bn.y)); bakedSun = mix(bakedSun, 1.0, 0.0); }`,
+      color: `{ vec4 t = texture2D(tC, vU); float a = t.a; float w = fwidth(a); if (a < 0.40) discard; bn = texture2D(tNr, vU).xyz * 2.0 - 1.0; bn = normalize(vX * bn.x + vY * bn.y + vZ * bn.z); diffuseColor = vec4(min(t.rgb, vec3(0.34, 0.40, 0.26)) * vTn * 0.62, 1.0); vec4 gb = groundBake(vWp); bakedSun = max(smoothstep(0.15, 0.85, gb.a), smoothstep(4.0, 12.0, vWp.y - vGy)) * (0.55 + 0.45 * smoothstep(-0.1, 0.7, bn.y)); bakedSun = mix(bakedSun, 1.0, 0.0); }`,
       normal: 'normal = normalize((viewMatrix * vec4(bn, 0.0)).xyz);', emissive: SSS,
     }, { tC: { value: tc }, tNr: { value: tn }, uT: { value: TINT.map((t) => new THREE.Vector3(...t)) }, uSunV: G.uSun });
     const B = new THREE.Mesh(q, bm); B.frustumCulled = false; B.receiveShadow = false; this.group.add(B);
@@ -49,23 +49,26 @@ export class Trees {
   }
 }
 
-export type Kits = Record<string, THREE.BufferGeometry> & { ctr?: never };
-export async function loadKits(): Promise<{ k: Record<string, THREE.BufferGeometry>; ctr: number[][] }> {
+export type Kits = Record<string, THREE.BufferGeometry> & { steer?: never };
+export async function loadKits(): Promise<{ k: Record<string, THREE.BufferGeometry>; sw: { steer: number[][]; at: [number, number, number] } }> {
   const [b, j] = await Promise.all([getBin(BASE + 'kit.bin'), fetch(BASE + 'kit.json').then((r) => r.json())]); const u8 = new Uint8Array(b), k: Record<string, THREE.BufferGeometry> = {};
   for (const [n, r] of Object.entries(j) as [string, { n: number; i: number; v: number; x: number }][]) {
-    if (n === 'ctr') continue; const v = unplane(u8, r.v, r.n, 24), d = new Uint32Array(unplane(u8, r.x, r.i, 4).buffer), I = new Uint32Array(r.i); let a = 0; for (let i = 0; i < r.i; i++) { a += (d[i] >>> 1) ^ -(d[i] & 1); I[i] = a; } const f = new Float32Array(v.buffer), P = new Float32Array(r.n * 3), N = new Int8Array(r.n * 4), C = new Uint8Array(r.n * 4), M = new Uint8Array(r.n * 4); for (let i = 0; i < r.n; i++) { P.set(f.subarray(i * 6, i * 6 + 3), i * 3); N.set(new Int8Array(v.buffer, i * 24 + 12, 4), i * 4); C.set(v.subarray(i * 24 + 16, i * 24 + 20), i * 4); M.set(v.subarray(i * 24 + 20, i * 24 + 24), i * 4); }
+    if (n === 'steer' || n === 'steerAt') continue; const v = unplane(u8, r.v, r.n, 24), d = new Uint32Array(unplane(u8, r.x, r.i, 4).buffer), I = new Uint32Array(r.i); let a = 0; for (let i = 0; i < r.i; i++) { a += (d[i] >>> 1) ^ -(d[i] & 1); I[i] = a; } const f = new Float32Array(v.buffer), P = new Float32Array(r.n * 3), N = new Int8Array(r.n * 4), C = new Uint8Array(r.n * 4), M = new Uint8Array(r.n * 4); for (let i = 0; i < r.n; i++) { P.set(f.subarray(i * 6, i * 6 + 3), i * 3); N.set(new Int8Array(v.buffer, i * 24 + 12, 4), i * 4); C.set(v.subarray(i * 24 + 16, i * 24 + 20), i * 4); M.set(v.subarray(i * 24 + 20, i * 24 + 24), i * 4); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('kc', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('km', new THREE.BufferAttribute(M, 4, true)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); k[n] = g;
   }
-  return { k, ctr: j.ctr };
+  return { k, sw: { steer: j.steer, at: j.steerAt } };
 }
 export const PAINTS = ['#0b0c0e', '#e9eaea', '#8d9196', '#3b3f45', '#16283f', '#6e1015', '#c9ccce', '#1f3a34', '#5b5f63', '#d8d4c8', '#0f1b2d', '#7b4a1e'].map((c) => new THREE.Color(c));
+/** Répartition des silhouettes : citadine, familiale haute, berline, fourgon. */
+export const SHAPES = 'aaaabbbccd';
 const CLOTH = ['#d9d2c0', '#1f5a4c', '#7d1f24', '#d9d2c0', '#2a3547'].map((c) => new THREE.Color(c));
 /** Mobilier : deux niveaux de détail par type, triés par distance. */
 export class Props {
   group = new THREE.Group(); private last = new THREE.Vector3(1e9, 0, 0); private sets: { near?: THREE.InstancedMesh; far: THREE.InstancedMesh; ids: number[]; d: number; max: number; off: number }[] = []; mat = kitMaterial(true); matDull = kitMaterial(false); private P: Float32Array;
   constructor(P: Float32Array, k: Record<string, THREE.BufferGeometry>) {
-    this.P = P; const D: Record<number, [string | null, string, number, number, number]> = { 0: [null, 'mast', 0, 520, 0], 1: ['lantern0', 'lantern1', 22, 260, 0], 2: [null, 'bench', 0, 120, 0], 3: [null, 'bollard', 0, 110, 0], 4: ['table0', 'table1', 14, 90, 0], 5: [null, 'parasol', 0, 260, 0], 6: [null, 'signal_r', 0, 420, 0], 7: [null, 'bin', 0, 100, 0], 8: ['parked0', 'parked1', 22, 320, 0] };
-    for (const [t, [n, f, d, mx]] of Object.entries(D)) { const ids: number[] = []; for (let i = 0; i < P.length; i += 7) if (P[i] === +t) ids.push(i); if (!ids.length) continue; const car = +t === 8, mk = (g: THREE.BufferGeometry, c: number) => { const h = g.clone(); h.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(c * 4), 4)); const m = new THREE.InstancedMesh(h, car ? this.mat : this.matDull, c); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); return m; }; this.sets.push({ near: n ? mk(k[n], Math.min(80, ids.length)) : undefined, far: mk(k[f], ids.length), ids, d, max: mx, off: 0 }); }
+    this.P = P; type R = [number, string | null, string, number, number, string?];
+    const D: R[] = [[0, null, 'mast', 0, 520], [1, 'lantern0', 'lantern1', 22, 260], [2, null, 'bench', 0, 120], [3, null, 'bollard', 0, 110], [4, 'table0', 'table1', 14, 90], [5, null, 'parasol', 0, 260], [6, null, 'signal_r', 0, 420], [7, null, 'bin', 0, 100], [9, null, 'flowers', 0, 150], [10, null, 'flag', 0, 500], [11, null, 'basket', 0, 130], [12, null, 'sg_noentry', 0, 220], [13, null, 'sg_30', 0, 220], [14, null, 'sg_park', 0, 220], [15, null, 'sg_cross', 0, 220], [16, null, 'sg_yield', 0, 220], [17, null, 'sg_guide', 0, 160], [18, null, 'shelter', 0, 320], [19, null, 'bikes', 0, 110], [20, null, 'post', 0, 120], [21, null, 'meter', 0, 110], [22, null, 'cabinet', 0, 140], [23, null, 'board', 0, 140], [24, null, 'charge', 0, 120], [25, null, 'statue', 0, 240], [26, null, 'manhole', 0, 70], ...['a', 'b', 'c', 'd'].map((c): R => [8, `car${c}0`, `car${c}1`, 26, 320, c])];
+    for (const [t, n, f, d, mx, sub] of D) { const ids: number[] = []; for (let i = 0; i < P.length; i += 7) if (P[i] === t && (!sub || sub === SHAPES[(P[i + 6] * 71.3 % 1 * SHAPES.length) | 0])) ids.push(i); if (!ids.length || !k[f]) continue; const car = t === 8, mk = (g: THREE.BufferGeometry, c: number) => { const h = g.clone(); h.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(c * 4), 4)); const m = new THREE.InstancedMesh(h, car || t === 18 ? this.mat : this.matDull, c); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); return m; }; this.sets.push({ near: n ? mk(k[n], Math.min(80, ids.length)) : undefined, far: mk(k[f], ids.length), ids, d, max: mx, off: 0 }); }
   }
   update(cam: THREE.PerspectiveCamera, force = false): void {
     const p = cam.position, V = cone(cam); if (!turned(this, V) && !force && this.last.distanceToSquared(p) < 16) return; this.last.copy(p); const P = this.P, M = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);

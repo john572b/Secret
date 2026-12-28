@@ -65,7 +65,7 @@ export function makeCSM(scene: THREE.Scene, cam: THREE.PerspectiveCamera, cascad
   G.uFar.value = far; for (const m of mats) { hook(m); m.needsUpdate = true; }
   return csm;
 }
-type Hook = { vPars?: string; vMain?: string; vEnd?: string; fPars?: string; color?: string; normal?: string; rough?: string; emissive?: string; baked?: boolean; amb?: string; wp?: string };
+type Hook = { vPars?: string; vMain?: string; vEnd?: string; fPars?: string; color?: string; normal?: string; rough?: string; emissive?: string; phys?: string; baked?: boolean; amb?: string; wp?: string };
 function hook(m: THREE.Material): void {
   const h = m.userData.h as Hook; csm!.setupMaterial(m as THREE.MeshStandardMaterial); const prev = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => {
@@ -74,7 +74,7 @@ function hook(m: THREE.Material): void {
     if (h.vEnd) s.vertexShader = s.vertexShader.replace(/}\s*$/, h.vEnd + '\n}');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vGy;\n#define AMB ${h.amb ?? '1.0'}\n${COMMON}${NRM}${h.fPars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${h.color ?? ''}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${h.rough ?? ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal ?? ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${h.phys ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS)
       .replace('#include <opaque_fragment>', '{ vec3 o = outgoingLight; bool ok = o.r >= 0.0 && o.r < 6e4 && o.g >= 0.0 && o.g < 6e4 && o.b >= 0.0 && o.b < 6e4; if (!ok) outgoingLight = diffuseColor.r >= 0.0 && diffuseColor.r < 2.0 ? diffuseColor.rgb * 0.1 : vec3(0.02); }\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => (m.userData.key as string) + csm!.cascades;
@@ -84,7 +84,7 @@ export function register<T extends THREE.Material>(m: T, key: string, h: Hook, u
 const SUNFAR = 'float fz = smoothstep(uFar * 0.72, uFar * 0.98, -vViewPosition.z * -1.0);';
 /** Matière du monde bâti et du sol. `ground` : projection plane, falaises en triplanaire. */
 export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: decal ? THREE.FrontSide : THREE.FrontSide });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: ground || decal ? THREE.FrontSide : THREE.DoubleSide });
   if (decal) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.transparent = false; }
   return register(m, `world${+ground}${+decal}`, {
     baked: true,
@@ -116,14 +116,22 @@ export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandar
   });
 }
 void SUNFAR;
+/** Marche des passants : jambes (0,2 et 0,4) et bras (0,6 et 0,8) balancés selon la phase portée par iCol.a. */
+export const LIMBS = /* glsl */`
+#ifdef USE_INSTANCING
+  if (km.w > 0.1) { float leg = step(km.w, 0.5), side = (leg > 0.5 ? step(0.3, km.w) : step(0.7, km.w)) * 2.0 - 1.0, ph = iCol.a, sw = sin(ph) * side * step(0.0001, abs(ph)); float a = leg > 0.5 ? sw * 0.46 : -sw * 0.36, y0 = leg > 0.5 ? 0.93 : 1.395;
+    if (leg > 0.5) { float kn = max(0.0, cos(ph) * side) * 0.75 * step(0.0001, abs(ph)) * smoothstep(0.56, 0.44, P0.y); float c = cos(kn), s = sin(kn), y = P0.y - 0.50, z = P0.z; P0.y = 0.50 + y * c + z * s; P0.z = z * c + y * s; }
+    float c = cos(a), s = sin(a), y = P0.y - y0, z = P0.z; P0.y = y0 + y * c - z * s; P0.z = z * c + y * s; objectNormal.yz = vec2(objectNormal.y * c - objectNormal.z * s, objectNormal.z * c + objectNormal.y * s); }
+#endif
+`;
 /** Objets instanciés ou mobiles : couleur par sommet, éclairage ambiant lu dans la carte du sol. */
 export function kitMaterial(paint = true): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: paint ? 1 : 0, clearcoatRoughness: 0.04 });
   return register(m, `kit${+paint}`, {
     vPars: 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
-    vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n',
-    fPars: 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
-    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk : 1.0); ${paint ? '' : ''}`,
-    normal: paint ? '#ifdef USE_CLEARCOAT\n#endif' : '',
-  }, { uPaint: { value: new THREE.Vector4(0.42, 0.018, 0.02, 1) }, uBrk: { value: 1 } });
+    vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n' + LIMBS,
+    fPars: 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
+    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk : 1.0); ${paint ? '' : ''}`,
+    phys: paint ? '#ifdef USE_CLEARCOAT\n material.clearcoat *= max(step(0.5, vKm.z), 0.6 * smoothstep(0.42, 0.25, vKc.a));\n#endif' : '',
+  }, { uPaint: { value: new THREE.Vector4(0.052, 0.056, 0.063, 1) }, uBrk: { value: 1 }, uCab: { value: 0 } });
 }

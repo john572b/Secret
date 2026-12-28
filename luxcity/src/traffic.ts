@@ -1,12 +1,12 @@
 // Circulation : voitures sur le réseau réel (conduite à droite, distances de sécurité) et tram articulé sur ses voies.
 import * as THREE from 'three';
-import { PAINTS } from './plants.ts';
+import { PAINTS, SHAPES } from './plants.ts';
 import { kitMaterial } from './shade.ts';
 import type { Phys } from './phys.ts';
 import { newContact } from './phys.ts';
 type P2 = [number, number];
 interface Edge { p: P2[]; s: number[]; L: number; a: string; b: string; one: boolean; w: number; n: number; v: number; name: string }
-interface Car { e: Edge; f: boolean; s: number; v: number; x: number; y: number; z: number; hd: number; pitch: number; paint: number; off: number; stop: number }
+interface Car { e: Edge; f: boolean; s: number; v: number; x: number; y: number; z: number; hd: number; pitch: number; paint: number; shape: number; off: number; stop: number }
 const SPD: Record<string, number> = { primary: 13, secondary: 12, tertiary: 11, residential: 8, unclassified: 9, living_street: 5, service: 5 };
 const id = (p: P2) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
 export class Net {
@@ -20,28 +20,28 @@ export class Net {
   near(E: number, N: number, max = 25): { e: Edge; d: number; x: number; y: number; hd: number } | null { let B: ReturnType<Net['near']> = null; for (const e of this.edges) for (let i = 1; i < e.p.length; i++) { const a = e.p[i - 1], b = e.p[i], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = Math.max(0, Math.min(1, ((E - a[0]) * dx + (N - a[1]) * dy) / (L || 1))), x = a[0] + dx * t, y = a[1] + dy * t, d = Math.hypot(E - x, N - y); if (d < (B ? B.d : max)) B = { e, d, x, y, hd: Math.atan2(dx, dy) }; } return B; }
 }
 export class Traffic {
-  group = new THREE.Group(); cars: Car[] = []; private near: THREE.InstancedMesh; private far: THREE.InstancedMesh; private net: Net; private ph: Phys; private pool: Edge[]; private c = newContact();
+  group = new THREE.Group(); cars: Car[] = []; private near: THREE.InstancedMesh[]; private far: THREE.InstancedMesh[]; private net: Net; private ph: Phys; private pool: Edge[]; private c = newContact();
   constructor(net: Net, ph: Phys, k: Record<string, THREE.BufferGeometry>, mat: THREE.Material, n: number) {
-    this.net = net; this.ph = ph; this.pool = net.edges.filter((e) => e.v >= 8 && e.L > 12); const mk = (g: THREE.BufferGeometry, m: number) => { const h = g.clone(); h.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); const q = new THREE.InstancedMesh(h, mat, m); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; this.group.add(q); return q; }; this.near = mk(k.parked0, n); this.far = mk(k.parked1, n);
+    this.net = net; this.ph = ph; this.pool = net.edges.filter((e) => e.v >= 8 && e.L > 12); const mk = (g: THREE.BufferGeometry, m: number) => { const h = g.clone(); h.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); const q = new THREE.InstancedMesh(h, mat, m); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; this.group.add(q); return q; }; this.near = [...'abcd'].map((c) => mk(k[`car${c}0`], n)); this.far = [...'abcd'].map((c) => mk(k[`car${c}1`], n));
     for (let i = 0; i < n; i++) this.spawn();
   }
   private lane(e: Edge): number { return e.one ? (e.n > 1 ? e.w * 0.25 : 0) : Math.max(1.4, Math.min(e.w * 0.25, 2.9)); }
-  private spawn(): void { for (let t = 0; t < 30; t++) { const e = this.pool[(Math.random() * this.pool.length) | 0], f = e.one || Math.random() < 0.5, s = 3 + Math.random() * (e.L - 6), c: Car = { e, f, s, v: e.v * 0.6, x: 1e9, y: 0, z: 0, hd: 0, pitch: 0, paint: (Math.random() * PAINTS.length) | 0, off: this.lane(e), stop: 0 }; this.pose(c, 1); if (this.cars.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < 9)) continue; this.cars.push(c); return; } }
+  private spawn(): void { for (let t = 0; t < 30; t++) { const e = this.pool[(Math.random() * this.pool.length) | 0], f = e.one || Math.random() < 0.5, s = 3 + Math.random() * (e.L - 6), c: Car = { e, f, s, v: e.v * 0.6, x: 1e9, y: 0, z: 0, hd: 0, pitch: 0, paint: (Math.random() * PAINTS.length) | 0, shape: 'abcd'.indexOf(SHAPES[(Math.random() * SHAPES.length) | 0]), off: this.lane(e), stop: 0 }; this.pose(c, 1); if (this.cars.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < 9)) continue; this.cars.push(c); return; } }
   private pose(c: Car, dt: number): void {
     const sg = c.f ? 1 : -1, s = c.f ? c.s : c.e.L - c.s, q = this.net.at(c.e, s), ux = q[2] * sg, uy = q[3] * sg; const o = this.lane(c.e); c.off += (o - c.off) * Math.min(1, dt * 1.5); const x = q[0] + uy * c.off, y = q[1] - ux * c.off, h = Math.atan2(ux, uy), first = Math.hypot(x - c.x, y - c.y) > 12, k = first ? 1 : Math.min(1, dt * 7); c.x += (x - c.x) * k; c.y += (y - c.y) * k; let d = h - c.hd; d -= Math.round(d / 6.28318) * 6.28318; c.hd += d * (first ? 1 : Math.min(1, dt * (1 + c.v * 0.35)));
     const fx = Math.sin(c.hd), fy = Math.cos(c.hd), g = (a: number) => { this.ph.contact(c.x + fx * a, c.y + fy * a, first ? 200 : c.z + 1.5, this.c); return this.c.z; }, za = g(1.35), zb = g(-1.35), z = (za + zb) / 2; c.z += (z - c.z) * (first ? 1 : Math.min(1, dt * 12)); c.pitch += (Math.atan2(za - zb, 2.7) - c.pitch) * (first ? 1 : Math.min(1, dt * 9));
   }
   update(dt: number, me: { x: number; y: number; v: number }, tram: P2[]): void {
-    dt = Math.min(dt, 0.1); let a = 0, b = 0; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), o1 = new THREE.Vector3(1, 1, 1);
+    dt = Math.min(dt, 0.1); const a = [0, 0, 0, 0], b = [0, 0, 0, 0], M = new THREE.Matrix4(), q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), o1 = new THREE.Vector3(1, 1, 1);
     for (const c of this.cars) {
       const fx = Math.sin(c.hd), fy = Math.cos(c.hd); let gap = 1e9; const see = (x: number, y: number, r: number) => { const dx = x - c.x, dy = y - c.y, l = dx * fx + dy * fy, w = Math.abs(dx * fy - dy * fx); if (l > 0 && l < 45 && w < 1.5 + l * 0.03) gap = Math.min(gap, l - r); };
       for (const o of this.cars) if (o !== c && Math.abs(o.x - c.x) + Math.abs(o.y - c.y) < 60) { const dh = Math.cos(o.hd - c.hd); if (dh > -0.6) see(o.x, o.y, 4.8); } see(me.x, me.y, 5.2); for (const t of tram) see(t[0], t[1], 5);
       const want = c.e.v * (c.e.L - c.s < 14 && (this.net.adj.get(c.f ? c.e.b : c.e.a)?.length ?? 0) > 2 ? 0.55 : 1), sG = 2 + c.v * 1.2; let acc = 1.8 * (1 - (c.v / Math.max(1, want)) ** 4); if (gap < 80) acc -= 1.8 * (sG / Math.max(0.4, gap)) ** 2; c.v = Math.max(0, c.v + Math.max(-7, Math.min(2, acc)) * dt); c.stop = c.v < 0.3 ? c.stop + dt : 0; c.s += c.v * dt;
       for (let g = 0; c.s >= c.e.L && g < 4; g++) { const n = c.f ? c.e.b : c.e.a, L = (this.net.adj.get(n) ?? []).filter((e) => e !== c.e && e.v >= 8 && !(e.one && e.a !== n)); if (!L.length) { c.s = 0; if (!c.e.one) c.f = !c.f; else c.stop = 99; break; } c.s -= c.e.L; const e = L[(Math.random() * L.length) | 0]; c.f = e.a === n; c.e = e; }
-      const d = Math.hypot(c.x - me.x, c.y - me.y); if (c.stop > 14 && d > 60) { const e = this.pool[(Math.random() * this.pool.length) | 0]; const s = Math.random() * e.L, p = this.net.at(e, s); if (Math.hypot(p[0] - me.x, p[1] - me.y) > 90) { c.e = e; c.f = true; c.s = s; c.x = 1e9; c.stop = 0; c.v = 5; } }
-      this.pose(c, dt); if (d > 500) continue; const m = d < 60 ? this.near : this.far, i = d < 60 ? a++ : b++; E.set(c.pitch * -1, Math.PI - c.hd, 0); q.setFromEuler(E); M.compose(v.set(c.x, c.z, -c.y), q, o1); m.setMatrixAt(i, M); const k = PAINTS[c.paint]; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).setXYZW(i, k.r, k.g, k.b, 1);
+      const d = Math.hypot(c.x - me.x, c.y - me.y); if (d > 330 && me.x < 1e5) { for (let t = 0; t < 12; t++) { const e = this.pool[(Math.random() * this.pool.length) | 0], s = Math.random() * e.L, p = this.net.at(e, s), D = Math.hypot(p[0] - me.x, p[1] - me.y); if (D < 110 || D > 290 || this.cars.some((o) => o !== c && Math.hypot(o.x - p[0], o.y - p[1]) < 11)) continue; c.e = e; c.f = e.one || Math.random() < 0.5; c.s = c.f ? s : e.L - s; c.x = 1e9; c.stop = 0; c.v = e.v * 0.6; break; } } else if (c.stop > 14 && d > 60) { const e = this.pool[(Math.random() * this.pool.length) | 0]; const s = Math.random() * e.L, p = this.net.at(e, s); if (Math.hypot(p[0] - me.x, p[1] - me.y) > 90) { c.e = e; c.f = true; c.s = s; c.x = 1e9; c.stop = 0; c.v = 5; } }
+      this.pose(c, dt); if (d > 500) continue; const h = c.shape, m = (d < 45 ? this.near : this.far)[h], i = d < 45 ? a[h]++ : b[h]++; E.set(c.pitch * -1, Math.PI - c.hd, 0); q.setFromEuler(E); M.compose(v.set(c.x, c.z, -c.y), q, o1); m.setMatrixAt(i, M); const k = PAINTS[c.paint]; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).setXYZW(i, k.r, k.g, k.b, 1);
     }
-    for (const [m, n] of [[this.near, a], [this.far, b]] as const) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).needsUpdate = true; }
+    for (const [L, N] of [[this.near, a], [this.far, b]] as const) for (let h = 0; h < 4; h++) { const m = L[h], n = N[h]; m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).needsUpdate = true; }
   }
 }
 /** Rame articulée : chaque caisse est posée entre deux points de la voie. */

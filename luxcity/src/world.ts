@@ -5,9 +5,9 @@ import { windowGeometries, windowMaterial } from './windows.ts';
 
 export interface Deck { a: [number, number]; u: [number, number]; L: number; z0: number; z1: number; crown: number; half: number; kerb: number }
 export interface Net { p: [number, number][]; w: number; n: number; o: boolean; h: string; s: string }
-interface MeshRec { g: string; n: number; i: number; v: number; x: number; z: [number, number] }
+interface MeshRec { g: string; n: number; i: number; /** Fin des grands triangles ; la suite n'est que menu détail. */ q: number; v: number; x: number; z: [number, number] }
 interface Chunk { o: [number, number, number]; c: [number, number]; m: MeshRec[]; w?: { n: number; t: number[]; f: number; c: number } }
-export interface Index { chunks: Record<string, Chunk>; sun: number[]; yaw: number; zone: [number, number, number, number]; step: number; h: [number, number]; decks: Deck[]; net: Net[]; tram: [number, number][][]; tramdeck: number[][] }
+export interface Index { chunks: Record<string, Chunk>; sun: number[]; yaw: number; zone: [number, number, number, number]; step: number; h: [number, number]; decks: Deck[]; net: Net[]; tram: [number, number][][]; walk: [number, number][][]; tramdeck: number[][] }
 export let BASE = 'w/'; export let TEX = 'tex/';
 const gunzip = async (r: Response): Promise<ArrayBuffer> => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
 export const getBin = (u: string): Promise<ArrayBuffer> => fetch(u).then(gunzip);
@@ -50,7 +50,7 @@ export class World {
       const P = new Int16Array(m.n * 4), U = new Int16Array(m.n * 2), N = new Int8Array(m.n * 4), C = new Uint8Array(m.n * 4), K = new Uint8Array(m.n * 4); for (let i = 0; i < m.n; i++) { P[i * 4] = s[i * 12]; P[i * 4 + 1] = s[i * 12 + 1]; P[i * 4 + 2] = s[i * 12 + 2]; U[i * 2] = s[i * 12 + 5]; U[i * 2 + 1] = s[i * 12 + 6]; for (let q = 0; q < 4; q++) { N[i * 4 + q] = n8[i * 24 + 6 + q]; C[i * 4 + q] = v[i * 24 + 14 + q]; K[i * 4 + q] = v[i * 24 + 18 + q]; } } void i16; void i8; void u8;
       g.setAttribute('position', new THREE.BufferAttribute(P, 4)); const na = new THREE.BufferAttribute(N, 4, true); g.setAttribute('nl', na); g.setAttribute('normal', na); g.setAttribute('col', new THREE.BufferAttribute(C, 4, true)); if (m.g !== 'g') { g.setAttribute('tuv', new THREE.BufferAttribute(U, 2)); g.setAttribute('bk', new THREE.BufferAttribute(K, 4, true)); } g.setIndex(new THREE.BufferAttribute(ix, 1));
       g.boundingBox = new THREE.Box3(new THREE.Vector3(-13200, m.z[0] * 256, -13200), new THREE.Vector3(13200, m.z[1] * 256, 13200)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-      const o = new THREE.Mesh(g, this.mats[m.g]); o.position.set(c.c[0], 0, -c.c[1]); o.scale.setScalar(1 / 256); o.castShadow = m.g !== 'd'; o.receiveShadow = true; if (m.g === 'd') { o.renderOrder = 1; T.dec.push(o); } o.matrixAutoUpdate = false; o.updateMatrix(); this.group.add(o); T.all.push(o); for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).onUpload(function (this: { array: unknown }) { this.array = null; } as never);
+      const o = new THREE.Mesh(g, this.mats[m.g]); o.position.set(c.c[0], 0, -c.c[1]); o.scale.setScalar(1 / 256); o.castShadow = m.g !== 'd'; o.receiveShadow = true; if (m.g === 'd') { o.renderOrder = 1; T.dec.push(o); } o.matrixAutoUpdate = false; o.updateMatrix(); this.group.add(o); T.all.push(o); if (m.q < m.i) { o.onBeforeShadow = () => g.setDrawRange(0, m.q); o.onBeforeRender = (_r, _s, cam) => g.setDrawRange(0, Math.hypot(cam.matrixWorld.elements[12] - c.c[0], cam.matrixWorld.elements[14] + c.c[1]) < 190 ? m.i : m.q); } for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).onUpload(function (this: { array: unknown }) { this.array = null; } as never);
     }
     if (c.w) {
       const n = c.w.n, f = new Float32Array(unplane(b, c.w.f, n, 32).buffer), q = unplane(b, c.w.c, n, 12); let o = 0;
@@ -67,7 +67,7 @@ export class World {
   }
   /** Altitude du sol naturel ou de la chaussée (x est, z sud), hors ponts. */
   ground(x: number, z: number): number { const Z = this.idx.zone, s = this.idx.step, [w, h] = this.idx.h; const a = Math.max(0, Math.min(w - 1.001, (x - Z[0]) / s)), b = Math.max(0, Math.min(h - 1.001, (-z - Z[1]) / s)), i = a | 0, j = b | 0, u = a - i, v = b - j, H = this.height, k = j * w + i; return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + w] * (1 - u) + H[k + w + 1] * u) * v; }
-  update(p: THREE.Vector3): void { for (const t of this.tiles) { const d = Math.max(0, Math.hypot(t.c.x - p.x, t.c.z - p.z) - 60), n = d < this.winDist, f = !n && d < 1100; for (const m of t.near) m.visible = n; for (const m of t.far) m.visible = f; for (const m of t.dec) m.visible = d < 420; } }
+  update(p: THREE.Vector3): void { for (const t of this.tiles) { const d = Math.max(0, Math.hypot(t.c.x - p.x, t.c.z - p.z) - 60), n = d < this.winDist, f = !n && d < 2500; for (const m of t.near) m.visible = n; for (const m of t.far) m.visible = f; for (const m of t.dec) m.visible = d < 420; } }
 }
 
 /** Voûte céleste photographique, orientée sur le soleil de la scène. */
