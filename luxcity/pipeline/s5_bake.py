@@ -57,6 +57,7 @@ def w_sun(a): return sunvis(*a)
 def w_g(a): return gather(*a)
 def split(P, N, n=None): s = 40000; return [((P[i:i + s], N[i:i + s]) if n is None else (P[i:i + s], N[i:i + s], n, i)) for i in range(0, len(P), s)]
 def run(f, jobs):
+    if not jobs: return np.zeros({'w_g': (0, 3), 'w_lamp': (0, 4)}.get(f.__name__, 0), 'f4')                # quartier sans bâtiment
     with Pool(4, ini) as p: return np.concatenate(p.map(f, jobs, chunksize=1))
 t0 = time.time(); alb = C / math.pi; 
 if NIGHT:

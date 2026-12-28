@@ -82,7 +82,7 @@ def tram():
         for u in range(len(rs) - 1):
             for k in range(n - 1):
                 z = (rs[u][k][2] + rs[u][k + 1][2]) / 2; nose = (q == 0 and u < 2) or (q == 6 and u > 1); band = 1.02 < z < 2.6; col, ro = (DK, .06) if band else ((BL, .3) if z < .4 or z > 3.05 else (WH, .28)); G.quad(rs[u][k], rs[u][k + 1], rs[u + 1][k + 1], rs[u + 1][k], L['ashlar'], col, None, ro)
-        for r_, sgn in ((rs[0], 1), (rs[-1], -1)): c = np.mean(r_, 0); [G.add([c, r_[k], r_[k + 1]], [-sgn, 0, 0], [(0, 0)] * 3, L['ashlar'], DK if q in (0, 6) and (r_ is (rs[0] if q == 0 else rs[-1])) else BL, [0, 1, 2], .12) for k in range(n - 1)]
+        for r_, sgn in ((rs[0], 1), (rs[-1], -1)): c = np.mean(r_, 0); [G.add([c, r_[k], r_[(k + 1) % n]], [-sgn, 0, 0], [(0, 0)] * 3, L['ashlar'], DK if q in (0, 6) and (r_ is (rs[0] if q == 0 else rs[-1])) else BL, [0, 1, 2], .12) for k in range(n)]
         if q in (1, 3, 5): G.box([(a + b) / 2, 0, 3.28], [2.1, 0, 0], [0, .85, 0], [0, 0, .34], L['metal'], srgb('#b9bdc0'), .4)
         for sg in (-1, 1):
             for x in np.arange(a + 1.1, b - .8, 2.5) if q % 2 == 0 else [(a + b) / 2]: G.box([x, sg * 1.322, .36], [.012, 0, 0], [0, .012, 0], [0, 0, 2.3], L['metal'], BL, .4)
@@ -90,6 +90,7 @@ def tram():
         if q % 2 == 0: G.box([(a + b) / 2, 0, .06], [1.5, 0, 0], [0, 1.1, 0], [0, 0, .4], L['ashlar'], srgb('#121315'), .7)
     for e in (-1, 1):
         for y in (-.62, .62): G.box([e * 22.52, y, .92], [.08, 0, 0], [0, .16, 0], [0, 0, .1], L['paint'], srgb('#fff4dc'), .1)
+    for e in (-1, 1): G.box([e * 22.62, 0, .80], [.05, 0, 0], [0, .52, 0], [0, 0, .035], L['paint'], srgb('#fff4dc'), .1); G.box([e * 22.60, 0, .30], [.05, 0, 0], [0, .72, 0], [0, 0, .42], L['ashlar'], WH, .28); G.box([e * 22.58, 0, 2.02], [.05, 0, 0], [0, .40, 0], [0, 0, .13], L['paint'], srgb('#ffb347'), .1)
     return G
 G = tram(); m = G.merged(); i = m['I']; e = np.where(m['M'] == L['paint'], .5, 0.); put('tram', m['P'][i], m['N'][i], np.c_[m['C'][:, :3], m['C'][:, 3], np.where(m['M'] == L['metal'], .7, 0), e, 0 * e, 0 * e][i])
 B = bytearray(); J = {}
