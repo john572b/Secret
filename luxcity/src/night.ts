@@ -1,7 +1,8 @@
 // Nuit et pluie : lampadaires réels, phares, halos, gouttes, et reflets d'écran sur le sol mouillé.
 import * as THREE from 'three';
 import { Pass } from 'postprocessing';
-import { G } from './shade.ts';
+import { G, PAGES } from './shade.ts';
+import type { Pages } from './world.ts';
 
 const TINT = [new THREE.Color(1, 0.80, 0.56), new THREE.Color(1, 0.62, 0.30)];
 /** Source de chaque lampadaire : [est, nord, haut, type]. Mêmes formules que `lamps()` dans pipeline/common.py. */
@@ -10,18 +11,18 @@ export function lampList(P: Float32Array): number[][] {
 }
 const CELL = 4, NB = 4;
 /** Grille de 4 m : pour chaque case, les quatre lampadaires les plus proches (0 = aucun). */
-export function lampGrid(L: number[][], zone: number[]): { w: number; h: number; id: Float32Array; pos: Float32Array; n: number } {
-  const w = Math.ceil((zone[2] - zone[0]) / CELL), h = Math.ceil((zone[3] - zone[1]) / CELL), id = new Float32Array(w * h * 4), ds = new Float32Array(w * h * 4).fill(1e9), pos = new Float32Array((L.length + 1) * 4);
-  L.forEach((l, k) => { pos.set([l[0], l[2], -l[1], l[3]], (k + 1) * 4); const R = l[3] ? 22 : 32, i0 = Math.max(0, Math.floor((l[0] - R - zone[0]) / CELL)), i1 = Math.min(w - 1, Math.floor((l[0] + R - zone[0]) / CELL)), j0 = Math.max(0, Math.floor((l[1] - R - zone[1]) / CELL)), j1 = Math.min(h - 1, Math.floor((l[1] + R - zone[1]) / CELL));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { let d = Math.hypot(zone[0] + (i + 0.5) * CELL - l[0], zone[1] + (j + 0.5) * CELL - l[1]) * (l[3] ? 1.5 : 1), n = k + 1; if (d > 34) continue; const o = (j * w + i) * 4; for (let q = 0; q < NB; q++) if (d < ds[o + q]) { const a = ds[o + q], b = id[o + q]; ds[o + q] = d; id[o + q] = n; d = a; n = b; } } });
-  return { w, h, id, pos, n: L.length + 1 };
+export function lampGrid(L: number[][], pg: Pages): { w: number; h: number; id: Float32Array; pos: Float32Array; n: number; at: (x: number, y: number) => number } {
+  const w = pg.n * 25, h = w, at = (x: number, y: number) => { const a = (x - pg.x0) / 100, b = (y - pg.y0) / 100, k = pg.at(x, y); return k < 0 ? -1 : (Math.floor(k / pg.n) * 25 + Math.floor((b - Math.floor(b)) * 25)) * w + (k % pg.n) * 25 + Math.floor((a - Math.floor(a)) * 25); }, id = new Float32Array(w * h * 4), ds = new Float32Array(w * h * 4).fill(1e9), pos = new Float32Array((L.length + 1) * 4);
+  L.forEach((l, k) => { pos.set([l[0], l[2], -l[1], l[3]], (k + 1) * 4); const R = l[3] ? 22 : 32, i0 = Math.floor((l[0] - R - pg.x0) / CELL), i1 = Math.floor((l[0] + R - pg.x0) / CELL), j0 = Math.floor((l[1] - R - pg.y0) / CELL), j1 = Math.floor((l[1] + R - pg.y0) / CELL);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const X = pg.x0 + (i + 0.5) * CELL, Y = pg.y0 + (j + 0.5) * CELL; let d = Math.hypot(X - l[0], Y - l[1]) * (l[3] ? 1.5 : 1), n = k + 1; if (d > 34) continue; const o = at(X, Y) * 4; if (o < 0) continue; for (let q = 0; q < NB; q++) if (d < ds[o + q]) { const a = ds[o + q], b = id[o + q]; ds[o + q] = d; id[o + q] = n; d = a; n = b; } } });
+  return { w, h, id, pos, n: L.length + 1, at };
 }
 const tex = (d: Float32Array, w: number, h: number) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
 
 export class Night {
   group = new THREE.Group(); rain: THREE.LineSegments; private rm: THREE.ShaderMaterial; private gm: THREE.ShaderMaterial;
-  constructor(P: Float32Array, zone: number[]) {
-    const L = lampList(P), g = lampGrid(L, zone); G.tLI.value = tex(g.id, g.w, g.h); G.tLP.value = tex(g.pos, g.n, 1);
+  constructor(P: Float32Array, pg: Pages) {
+    const L = lampList(P), g = lampGrid(L, pg); G.tLI.value = tex(g.id, g.w, g.h); G.tLP.value = tex(g.pos, g.n, 1);
     // halo de chaque lampe dans l'air humide
     const q = new THREE.InstancedBufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]); q.setAttribute('iL', new THREE.InstancedBufferAttribute(g.pos.slice(4), 4)); q.instanceCount = L.length;
     const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
@@ -32,11 +33,11 @@ export class Night {
     // pluie : traits fixes dans un cube qui suit la caméra
     const n = 5200, A = new Float32Array(n * 6), B = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const x = Math.random(), y = Math.random(), z = Math.random(); A.set([x, y, z, x, y, z], i * 6); B[i * 2 + 1] = 1; }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(A, 3)); rg.setAttribute('e', new THREE.BufferAttribute(B, 1));
-    this.rm = new THREE.ShaderMaterial({ ...add, uniforms: { uTime: G.uTime, uV: { value: new THREE.Vector3() }, uNight: G.uNight, uK: { value: 1 }, tLI: G.tLI, tLP: G.tLP, uZone: G.uZone },
-      vertexShader: `attribute float e; uniform float uTime, uNight; uniform vec3 uV; uniform vec4 uZone; uniform highp sampler2D tLI, tLP; varying vec3 c; const vec3 S = vec3(26.0, 15.0, 26.0);
+    this.rm = new THREE.ShaderMaterial({ ...add, uniforms: { uTime: G.uTime, uV: { value: new THREE.Vector3() }, uNight: G.uNight, uK: { value: 1 }, tLI: G.tLI, tLP: G.tLP, uZone: G.uZone, tPG: G.tPG, uAtl: G.uAtl },
+      vertexShader: `${PAGES}attribute float e; uniform float uTime, uNight; uniform vec3 uV; uniform highp sampler2D tLI, tLP; varying vec3 c; const vec3 S = vec3(26.0, 15.0, 26.0);
         void main() { float sp = 8.5 + 2.5 * fract(position.x * 91.7); vec3 dir = vec3(0.9, -sp, 0.4); vec3 p = position * S + dir * uTime; p = mod(p - cameraPosition, S) - S * 0.5 + cameraPosition; vec3 st = (dir - uV * 0.7) * 0.022; p += st * e;
           float d = distance(p, cameraPosition); vec3 l = mix(vec3(0.30, 0.32, 0.36), vec3(0.020, 0.026, 0.040), uNight);
-          ivec2 cc = ivec2((vec2(p.x, -p.z) - uZone.xy) / ${CELL.toFixed(1)}); if (uNight > 0.5) { vec4 id = texelFetch(tLI, cc, 0); for (int i = 0; i < 2; i++) if (id[i] > 0.5) { vec4 q = texelFetch(tLP, ivec2(int(id[i] + 0.5), 0), 0); float r = distance(q.xyz, p); l += (q.w > 0.5 ? vec3(1.0, 0.62, 0.3) * 1.1 : vec3(1.0, 0.8, 0.56) * 2.4) / (1.5 + r * r); } }
+          ivec2 cc = lampCase(vec2(p.x, -p.z)); if (uNight > 0.5 && cc.x >= 0) { vec4 id = texelFetch(tLI, cc, 0); for (int i = 0; i < 2; i++) if (id[i] > 0.5) { vec4 q = texelFetch(tLP, ivec2(int(id[i] + 0.5), 0), 0); float r = distance(q.xyz, p); l += (q.w > 0.5 ? vec3(1.0, 0.62, 0.3) * 1.1 : vec3(1.0, 0.8, 0.56) * 2.4) / (1.5 + r * r); } }
           c = l * smoothstep(0.6, 2.0, d) * smoothstep(13.0, 7.0, d); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
       fragmentShader: 'varying vec3 c; uniform float uK; void main() { gl_FragColor = vec4(c * uK, 0.0); }' });
     this.rain = new THREE.LineSegments(rg, this.rm); this.rain.frustumCulled = false; this.rain.renderOrder = 7; this.group.add(this.rain);

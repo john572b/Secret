@@ -9,10 +9,10 @@ export interface Spec {
   name: string; mass: number; wheelbase: number; track: number; cgH: number; len: number; width: number; height: number; radius: number;
   torque: [number, number][]; gears: number[]; final: number; redline: number; cd: number; brake: number; driveFront: number; mu: number; steerMax: number;
   /** Freinage par récupération au lever de pied (N). */
-  regen: number;
+  regen: number; /** Puissance maximale (kW). */ kw: number;
 }
-/** MINI John Cooper Works Aceman : 190 kW, 350 N·m, traction avant, rapport unique. Rapport de réduction, masse en charge et Cx estimés. */
-export const CAR: Spec = { name: 'MINI John Cooper Works Aceman', mass: 1820, wheelbase: 2.606, track: 1.54, cgH: 0.5, len: 4.079, width: 1.754, height: 1.514, radius: 0.331, torque: [[0, 350], [5184, 350], [6000, 302], [7500, 242], [10000, 181], [14270, 127], [14600, 0]], gears: [8.9], final: 1, redline: 14300, cd: 0.31, brake: 21500, driveFront: 1, mu: 1.14, steerMax: 0.62, regen: 2900 };
+/** MINI John Cooper Works Aceman, préparée pour le jeu : 285 kW et 470 N·m sur les quatre roues (de série : 190 kW, 350 N·m, traction avant). Rapport de réduction, masse en charge et Cx estimés. */
+export const CAR: Spec = { name: 'MINI John Cooper Works Aceman', mass: 1820, wheelbase: 2.606, track: 1.54, cgH: 0.5, len: 4.079, width: 1.754, height: 1.514, radius: 0.331, torque: [[0, 470], [5800, 470], [6500, 419], [7500, 363], [8500, 320], [10000, 272], [12000, 227], [14000, 194], [15600, 174], [16000, 0]], gears: [8.9], final: 1, redline: 15600, kw: 285, cd: 0.31, brake: 23500, driveFront: 0.5, mu: 1.18, steerMax: 0.62, regen: 2900 };
 
 export interface Wheel { sx: number; sz: number; comp: number; vcomp: number; load: number; spin: number; angle: number; steer: number; ground: boolean; slip: number; surf: number; c: Contact; lat: number }
 export const DT = 1 / 120;
@@ -98,7 +98,7 @@ export class Vehicle {
     if (this.rpm > S.redline || (inp.reverse && this.rpm > 2400)) tq = 0;
     const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88;
     const engBrk = inp.throttle > 0.02 ? 0 : S.regen * S.radius * Math.min(1, Math.abs(vf) / 3);          // couple de récupération aux roues motrices
-    this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / 190 : -engBrk / S.radius * Math.abs(vf) / 190e3;
+    this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / S.kw : -engBrk / S.radius * Math.abs(vf) / (S.kw * 1e3);
     this.throttle = inp.throttle; this.braking = inp.brake > 0.02 || (engBrk > 0 && Math.abs(vf) > 5);
 
     let Fx = 0, Fy = -9.81 * m, Fz = 0, Tx = 0, Ty = 0, Tz = 0;

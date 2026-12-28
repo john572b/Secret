@@ -3,11 +3,11 @@ import numpy as np, math, sys, time, json, os
 from multiprocessing import Pool
 from embreex import rtcore_scene as rs
 from embreex.mesh_construction import TriangleMesh
-import cv2
+import cv2, shapely
 from common import *
 LIGHT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'light.json'))); QUICK = 'quick' in sys.argv; NIGHT = 'nuit' in sys.argv
 az, el = math.radians(LIGHT['az']), math.radians(LIGHT['el']); SUN = np.array([math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)]); ES = np.array(LIGHT['sun'])   # éclairement solaire normal
-sky = cv2.imread(D + ('src/night1k.hdr' if NIGHT else 'src/sky1k.hdr'), cv2.IMREAD_UNCHANGED)[..., ::-1].astype('f4'); lum = sky.sum(-1); lum[256:] = 0; v, u = np.unravel_index(lum.argmax(), lum.shape); skyaz = (u + .5) / 1024 * 2 * math.pi - math.pi; yaw = math.atan2(-SUN[1], SUN[0]) - skyaz
+sky = cv2.imread(D0 + ('src/night1k.hdr' if NIGHT else 'src/sky1k.hdr'), cv2.IMREAD_UNCHANGED)[..., ::-1].astype('f4'); lum = sky.sum(-1); lum[256:] = 0; v, u = np.unravel_index(lum.argmax(), lum.shape); skyaz = (u + .5) / 1024 * 2 * math.pi - math.pi; yaw = math.atan2(-SUN[1], SUN[0]) - skyaz
 if NIGHT: LIGHT['sky'] = LIGHT['ciel_nuit']; yaw = .6
 sky = np.minimum(sky, 6) * np.array(LIGHT['sky']); small = cv2.resize(sky, (64, 32), interpolation=cv2.INTER_AREA)
 def skyrad(d): a = np.arctan2(-d[:, 1], d[:, 0]) - yaw; i = ((a / (2 * math.pi) + .5) * 64).astype(int) % 64; j = np.clip(((.5 - np.arcsin(np.clip(d[:, 2], -1, 1)) / math.pi) * 32).astype(int), 0, 15); return small[j, i]
@@ -15,8 +15,14 @@ def crowns():
     t = np.load(D + 'trees.npy'); a = np.array([[0, 0, 1], [.9, 0, .1], [0, .9, .1], [-.9, 0, .1], [0, -.9, .1], [0, 0, -.8]], 'f4'); f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1], [5, 2, 1], [5, 3, 2], [5, 4, 3], [5, 1, 4]]); P = a[None] * np.stack([t[:, 4] * .85, t[:, 4] * .85, t[:, 3] * .36], -1)[:, None]; P[..., 0] += t[:, None, 0]; P[..., 1] += t[:, None, 1]; P[..., 2] += (t[:, 2] + t[:, 3] * .62)[:, None]; return P.reshape(-1, 3), (f[None] + np.arange(len(t))[:, None, None] * 6).reshape(-1, 3)
 def panes():
     w = np.load(D + 'windows.npy'); n = np.c_[w[:, 3:5], 0 * w[:, 0]]; u = np.c_[-w[:, 4], w[:, 3], 0 * w[:, 0]]; c = w[:, :3] - n * .16; h = np.c_[0 * w[:, :2], w[:, 6]]; s = u * w[:, 5:6] / 2; P = np.stack([c - s, c + s, c + s + h, c - s + h], 1).reshape(-1, 3); i = np.arange(len(w))[:, None] * 4; return P, np.concatenate([i + [0, 1, 2], i + [0, 2, 3]])
+M_ = 130; NEIGH = [k for k in SECTORS if k != S_ and os.path.exists(f'{D0}{"" if k == "c" else k + "/"}landmarks.npz') and zone_of(k).distance(ZP) < 5]
 def scene():
     V, I, C = [], [], []; n = 0
+    for q in NEIGH:                                                                               # voisins : ils font de l'ombre et renvoient la lumière à travers le raccord
+        for k in ('ground', 'buildings', 'landmarks'):
+            m = np.load(f'{D0}{"" if q == "c" else q + "/"}{k}.npz'); P_ = m['P']; i = m['I'].reshape(-1, 3).astype('i8'); c = P_[i[:, 0]]; i = i[(c[:, 0] > X0 - OX - M_) & (c[:, 0] < X1 - OX + M_) & (c[:, 1] > Y0 - OY - M_) & (c[:, 1] < Y1 - OY + M_)]
+            if not len(i): continue
+            u, v = np.unique(i, return_inverse=True); V.append(P_[u]); I.append(v.reshape(-1, 3) + n); C.append(m['C'][i, :3].mean(1) * (.8 if k == 'ground' else .9)); n += len(u)
     for k in ('ground', 'buildings', 'landmarks'):
         m = load(k); i = m['I'].reshape(-1, 3).astype('i8'); V.append(m['P']); I.append(i + n); C.append(m['C'][i, :3].mean(1) * (.8 if k == 'ground' else .9)); n += len(m['P'])
     for (P, i), c in ((crowns(), (.045, .075, .02)), (panes(), (.05, .055, .06))): V.append(P); I.append(i + n); C.append(np.tile(c, (len(i), 1))); n += len(P)
@@ -28,7 +34,7 @@ def sunvis(P, N):
     r = np.zeros(len(P), 'f4'); k = np.nonzero(N @ SUN > .001)[0]
     if len(k): r[k] = SC.run((P[k] + N[k] * .03).astype('f4'), np.tile(SUN.astype('f4'), (len(k), 1)), query='OCCLUDED') < 0
     return r
-LP, LT = lamps(); LC = np.where(LT[:, None] == 0, MAST, LANT)
+LP, LT = lamps(NEIGH); LC = np.where(LT[:, None] == 0, MAST, LANT)
 def lampvis(P, N):
     """Lumière directe des lampadaires (couleur) et part visible des plus proches."""
     from scipy.spatial import cKDTree
@@ -68,7 +74,8 @@ for k in ('buildings', 'landmarks', 'decals'):
     d = c / np.maximum(w, 1)[:, None] - P; l = np.linalg.norm(d, axis=1, keepdims=True); P2 = P + d * np.minimum(.12 / np.maximum(l, 1e-6), .4); out[k] = pack(run(w_g, split(P2, N, nr)), vz(run(w_v, split(P2, N)))); print(k, len(P), round(time.time() - t0), 's', flush=True)
 w = np.load(D + 'windows.npy'); n = np.c_[w[:, 3:5], 0 * w[:, 0]]; P = w[:, :3] + n * .1 + np.c_[0 * w[:, :2], w[:, 6] / 2]; out['windows'] = pack(run(w_g, split(P, n, nr)), vz(run(w_v, split(P, n))))
 hf = Height(np.load(D + 'H.npy').astype('f8')); e, nn = np.meshgrid(np.arange(X0, X1) + .5, np.arange(Y0, Y1) + .5); P = np.stack([e.ravel() - OX, nn.ravel() - OY, hf(e.ravel(), nn.ravel()) + .16], -1); gx, gy = hf(e + 1, nn) - hf(e - 1, nn), hf(e, nn + 1) - hf(e, nn - 1); Ng = np.stack([-gx / 2, -gy / 2, np.ones_like(gx)], -1).reshape(-1, 3); Ng /= np.linalg.norm(Ng, axis=1, keepdims=True)
-E = run(w_g, split(P, Ng, 12 if QUICK else 96 if NIGHT else 40)); s = vz(run(w_v, split(P, Ng))); print('sol', round(time.time() - t0), 's', flush=True)
-import pickle, shapely; from scipy.ndimage import distance_transform_edt                                # l'intérieur des bâtiments reprend la valeur du bord
-F = shapely.union_all(pickle.load(open(D + 'foot.pkl', 'rb'))); shapely.prepare(F); ins = shapely.contains_xy(F, e.ravel(), nn.ravel()).reshape(e.shape); _, (jj, ii) = distance_transform_edt(ins, return_indices=True); g = pack(E, s).reshape(*e.shape, 4)[jj, ii]; g[..., 3] = s.reshape(e.shape)[jj, ii] * 255
+ZB = ZP.buffer(3); shapely.prepare(ZB); on = shapely.contains_xy(ZB, e.ravel(), nn.ravel()); P, Ng = P[on], Ng[on]      # seulement les carrés du secteur
+E = run(w_g, split(P, Ng, 12 if QUICK else 96 if NIGHT else 40)); s = vz(run(w_v, split(P, Ng))); E_, s_ = np.zeros((len(on), 3), 'f4'), np.zeros(len(on), 'f4'); E_[on], s_[on] = E, s; E, s = E_, s_; print('sol', round(time.time() - t0), 's', flush=True)
+import pickle; from scipy.ndimage import distance_transform_edt                                # l'intérieur des bâtiments reprend la valeur du bord
+F = shapely.union_all(pickle.load(open(D + 'foot.pkl', 'rb'))); shapely.prepare(F); ins = (shapely.contains_xy(F, e.ravel(), nn.ravel()) | ~on).reshape(e.shape); _, (jj, ii) = distance_transform_edt(ins, return_indices=True); g = pack(E, s).reshape(*e.shape, 4)[jj, ii]; g[..., 3] = s.reshape(e.shape)[jj, ii] * 255
 g[..., :3] = cv2.bilateralFilter(g[..., :3].copy(), 5, 22 if NIGHT else 14, 1.4); out['ground'] = g; np.savez(D + ('bake_nuit.npz' if NIGHT else 'bake.npz'), yaw=yaw, sun=SUN, **out); print('fini', round(time.time() - t0), 's')

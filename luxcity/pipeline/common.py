@@ -1,10 +1,15 @@
 """Outils communs : repère local, matières, accumulateur de géométrie."""
-import math, pickle, numpy as np, mapbox_earcut as earcut, shapely
+import json, math, os, pickle, numpy as np, mapbox_earcut as earcut, shapely
 from shapely.geometry import Polygon, MultiPolygon, box
 
-D = '/data/city/'
+SECTORS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sectors.json'))); S_ = os.environ.get('SECT', 'c')
+D0 = '/data/city/'; D = D0 if S_ == 'c' else f'{D0}{S_}/'                # données communes, données du secteur
 OX, OY, OZ = 77250.0, 75000.0, 290.0                 # origine locale (LUREF, m)
-X0, Y0, X1, Y1 = 76750, 74450, 77950, 75550          # zone jouable
+X0, Y0, X1, Y1 = SECTORS[S_]['box']                  # rectangle du secteur
+E0, N1 = X0 - 100, Y1 + 100                          # coin nord-ouest des relevés à 50 cm
+GX0, GY0 = 76750, 74450                              # origine de la grille de carrés de 100 m
+def zone_of(k): return shapely.union_all([box(GX0 + 100 * i, GY0 + 100 * j, GX0 + 100 * i + 100, GY0 + 100 * j + 100) for i, j in SECTORS[k]['cells']])
+ZP = zone_of(S_)                                     # zone jouable du secteur
 STEP = 2.0                                           # maille du relief (m)
 
 LAYERS = ['asphalt', 'sett', 'sett_square', 'sidewalk', 'granite', 'ashlar', 'rustic', 'rampart', 'oldwall', 'plaster', 'slate',
@@ -84,14 +89,25 @@ class Height:
         i, j = x.astype(int), y.astype(int); a, b = x - i, y - j; g = s.g
         return (g[j, i] * (1 - a) + g[j, i + 1] * a) * (1 - b) + (g[j + 1, i] * (1 - a) + g[j + 1, i + 1] * a) * b
 
-def osm(): return pickle.load(open(D + 'osm.pkl', 'rb'))
+# ouvrages : id OSM de l'axe, décalage de l'axe, demi-largeur, bords de chaussée gauche et droit
+DECKS = {'glacis': [dict(k='rouge', id=9882486, dy=-1.6, half=13.5, kl=9.4, kr=11.0, ea=20, eb=8)], 'stade': [dict(k='esch', id=24387498, dy=0, half=7.4, kl=5.35, kr=5.35)], 'hollerich': [dict(k='merkels', id=50769119, dy=0, half=7.6, kl=5.45, kr=5.45)]}
+DECK_WAYS = {9882486, 9882508, 24387498, 50769119}                                        # chaussées portées par ces tabliers
+OVER = (103763124, 683461813, 683461812, 683461817, 490731378)                            # A1 au-dessus de la N1 : décor, non praticable
+def spans(W):
+    P = {i: np.array(p) for i, p, t, r in W}; o = []
+    for d in DECKS.get(S_, ()): a, b = P[d['id']][0], P[d['id']][-1]; u = (b - a) / np.hypot(*(b - a)); v = np.array([u[1], -u[0]]); o.append((a + v * d['dy'] - u * d.get('ea', 0), b + v * d['dy'] + u * d.get('eb', 0), d))
+    return o
+def osm():
+    if S_ == 'c': return pickle.load(open(D + 'osm.pkl', 'rb'))
+    N, W, A = pickle.load(open(D0 + 'osm_all.pkl', 'rb')); m = 160; inb = lambda p: X0 - m < p[0] < X1 + m and Y0 - m < p[1] < Y1 + m
+    return [n for n in N if inb(n[1])], [w for w in W if any(map(inb, w[1]))], [a for a in A if any(map(inb, a[1])) or shapely.box(X0, Y0, X1, Y1).intersects(Polygon(a[1]).buffer(0) if len(a[1]) > 3 else Polygon())]
 def load(n): return dict(np.load(D + n + '.npz', allow_pickle=True))
 
 # ---------------------------------------------------------------- nuit
 MAST, LANT = np.array([1., .80, .56]), np.array([1., .62, .30])          # teintes des lampes
-def lamps():
+def lamps(voisins=()):
     """Lampadaires : position de la source, puissance (cd relatives), type. Mêmes formules que src/night.ts."""
-    p = np.load(D + 'props.npy'); a = p[p[:, 0] == 0]; b = p[p[:, 0] == 1]
+    p = np.concatenate([np.load(D + 'props.npy')] + [q[(np.abs(q[:, 1] + OX - (X0 + X1) / 2) < (X1 - X0) / 2 + 40) & (np.abs(q[:, 2] + OY - (Y0 + Y1) / 2) < (Y1 - Y0) / 2 + 40)] for q in (np.load(f'{D0}{"" if k == "c" else k + "/"}props.npy') for k in voisins)]); a = p[p[:, 0] == 0]; b = p[p[:, 0] == 1]
     A = np.c_[a[:, 1] + 2.2 * np.cos(a[:, 4]) * a[:, 5], a[:, 2] + 2.2 * np.sin(a[:, 4]) * a[:, 5], a[:, 3] + 7.88 * a[:, 5]]; B = np.c_[b[:, 1:3], b[:, 3] + 3.27 * b[:, 5]]
     return np.r_[A, B].astype('f8'), np.r_[np.zeros(len(A), int), np.ones(len(B), int)]
 def lampE(d, t):

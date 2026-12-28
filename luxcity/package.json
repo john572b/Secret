@@ -2,7 +2,7 @@
   "name": "luxembourg-drive-ville",
   "version": "1.0.0",
   "private": true,
-  "description": "Conduite dans le centre de Luxembourg-Ville, dans le navigateur",
+  "description": "Conduite à Luxembourg-Ville, du Stade à l'aéroport, dans le navigateur",
   "type": "module",
   "license": "MIT",
   "scripts": {

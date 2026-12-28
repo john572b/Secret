@@ -6,11 +6,11 @@ from scipy.ndimage import map_coordinates
 from common import *
 bld = pickle.load(open(D + 'bld.pkl', 'rb')); foot = pickle.load(open(D + 'foot.pkl', 'rb')); N, W, A = osm(); hf = Height(np.load(D + 'H.npy').astype('f8')); mns = np.load(D + 'mns.npy').astype('f8') - OZ
 gr = pickle.load(open(D + 'ground.pkl', 'rb')); G = Geo(); WIN = []
-ftree = shapely.STRtree(foot); Z = box(X0, Y0, X1, Y1)
-def top(e, n): return map_coordinates(mns, [(75650 - np.atleast_1d(n)) * 2 - .5, (np.atleast_1d(e) - 76650) * 2 - .5], order=1, mode='nearest')
+ftree = shapely.STRtree(foot); Z = ZP; CENTRE = S_ == 'c'
+def top(e, n): return map_coordinates(mns, [(N1 - np.atleast_1d(n)) * 2 - .5, (np.atleast_1d(e) - E0) * 2 - .5], order=1, mode='nearest')
 shop = [(p, t) for i, p, t in N if t.get('shop') or t.get('amenity') in ('restaurant', 'cafe', 'bar', 'fast_food', 'pub', 'pharmacy', 'bank', 'ice_cream') or t.get('tourism') == 'hotel']
 shopP = shapely.points([p for p, t in shop]); shopT = shapely.STRtree(shopP)
-ped = unary_union([LineString(p) for i, p, t, r in W if t.get('highway') in ('pedestrian', 'living_street') and len(p) > 1 and p[0][0] < 77420]).buffer(9); shapely.prepare(ped)
+ped = unary_union([LineString(p) for i, p, t, r in W if t.get('highway') in ('pedestrian', 'living_street') and len(p) > 1 and (p[0][0] < 77420 or not CENTRE)] or [Point(0, 0)]).buffer(9); shapely.prepare(ped)
 drive = unary_union([gr['Road'], ped.buffer(-6)]).buffer(14); shapely.prepare(drive)
 # --- monuments et immeubles identifiés : (E, N) → style
 SAND, BLOND, GREYST = srgb('#c9ad7c'), srgb('#dcc591'), srgb('#b9ab92')
@@ -25,14 +25,17 @@ NAMED = {'spuerkeess': ((76970, 74642), dict(st='stone', wall=srgb('#bd9f6f'), l
          'trinite': ((77404, 74924), dict(st='church', wall=srgb('#d6c6a4'), layer='ashlar', win=7, bay=4.6, gf=3, fl=10, ww=1.4, wh=5, frame='#3a3a3a', shops=0)),
          'poste': ((77029, 75173), dict(st='stone', wall=srgb('#c2a878'), layer='rustic', win=1, bay=3.4, gf=5, fl=4.6, ww=1.9, wh=3.2, frame='#33414a', shops=0)),
          'casino': ((77021, 75026), dict(st='stone', wall=srgb('#d5bf94'), layer='ashlar', win=1, bay=3.4, gf=4.6, fl=4.4, ww=1.6, wh=2.9, frame='#efeadd', shops=0))}
-near = {}
+GLASS = dict(st='modern', wall=srgb('#8f9498'), layer='metal', win=3, bay=1.6, gf=4.6, fl=3.8, ww=1.5, wh=2.95, frame='#3a3f44', shops=0)
+if not CENTRE: NAMED = {k: v for k, v in dict(                                               # repères du trajet
+    stade=((76110, 71385), dict(GLASS, wall=srgb('#c9c3b4'), bay=2.6, gf=4.6, fl=4.4, ww=2.4, wh=3.9)), aerogareA=((83489, 77736), dict(GLASS, wall=srgb('#b9bdbf'), bay=3.0, ww=2.86, fl=4.6, wh=3.7)), aerogareB=((83297, 77533), dict(GLASS, wall=srgb('#c4c7c8'), bay=3.0, ww=2.86, fl=4.2, wh=3.3))).items() if Z.contains(Point(v[0]))}
+CHURCH = dict(st='church', wall=srgb('#d8c49c'), layer='ashlar_small', win=7, bay=5, gf=3, fl=11, ww=1.4, wh=5, frame='#3a3a3a', shops=0); near = {}
 for k, (p, s) in NAMED.items():
     i = int(ftree.nearest(Point(p))); near[i] = (k, s)
 for _, o, i, t in A:
     if t.get('amenity') == 'place_of_worship' and t.get('building'):
         q = Polygon(o)
         for j in ftree.query(q, 'intersects'):
-            if foot[j].intersection(q).area > .5 * foot[j].area and j not in near: near[int(j)] = ('eglise', NAMED['michel'][1])
+            if foot[j].intersection(q).area > .5 * foot[j].area and j not in near: near[int(j)] = ('eglise', CHURCH)
 WALLS = ['#efe6d2', '#f0e2bf', '#e9d6a6', '#e6c98c', '#dfb87a', '#e8d9c4', '#efece4', '#e3dfd6', '#d9d4c9', '#e4c4a8', '#dba98a', '#cf9a7c', '#e8cdb9', '#d8c7a8', '#c9d0cc', '#f3efe6', '#eadfc8', '#d6b98f']
 FRAMES = ['#f1efe8', '#f1efe8', '#f1efe8', '#e4e0d4', '#39424a', '#2f3a33', '#5a3f2c', '#2b3b4d', '#7c3f33']
 MOD = [('tiles', '#cfc5b4'), ('concrete', '#c4beb3'), ('tiles', '#a69c8d'), ('concrete', '#d9d4ca'), ('ashlar', '#cdb68f'), ('tiles', '#8d8a86'), ('tiles', '#dcd6ca')]
@@ -82,11 +85,12 @@ def sweep(O, u, n, a, b, z, prof, layer, tint, rough=1.0):
 CORN = [(0, -.5), (.06, -.5), (.06, -.36), (.13, -.3), (.13, -.2), (.3, -.1), (.34, -.1), (.34, .03), (0, .06)]; GUT = [(.3, -.02), (.42, 0), (.46, .1), (.4, .12), (.0, .1)]
 
 AWN = ['#7d1f24', '#1f4a3c', '#22344f', '#c9b48a', '#3a3533', '#a4572c', '#e2d9c4']
+Z30 = Z.buffer(30); KS = list(SECTORS); PREV = [zone_of(k).buffer(30) for k in KS[:KS.index(S_)]]          # un bâtiment à cheval appartient au premier secteur qui le touche
 PART, NP = int(sys.argv[1]), int(sys.argv[2])
 EXT = [0.]
 stats = dict(modern=0, classic=0, stone=0, church=0, low=0); INFO = []
 for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
-    if bi % NP != PART or ft.is_empty or ft.area < 6 or not ft.intersects(Z.buffer(30)): continue
+    if bi % NP != PART or ft.is_empty or ft.area < 6 or not ft.intersects(Z30) or (not CENTRE and any(ft.intersects(q) for q in PREV)): continue
     r = np.random.default_rng(7919 * bi + 13); loc = np.array([OX, OY, OZ]); F = []; T = []
     for p in geom.geoms:
         P, n, ar = face(np.asarray(p.exterior.coords) - loc)
@@ -105,17 +109,20 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
     T = np.concatenate(T); no = outward([(f[0], f[1], f[2]) for f in F], T); zlo, zhi = T[..., 2].min(), T[..., 2].max(); c = ft.representative_point(); ground = float(np.min(hf(*np.array(ft.exterior.coords if ft.geom_type == 'Polygon' else ft.convex_hull.exterior.coords).T)))
     roofA = sum(f[4] for f, n in zip(F, no) if n[2] > .1); flatA = sum(f[4] for f, n in zip(F, no) if n[2] > .985); eave = np.median([f[0][:, 2].min() for f, n in zip(F, no) if n[2] > .1] or [zhi]); H = eave - ground; flat = flatA / max(roofA, 1)
     # --- style
-    key, S = near.get(bi, (None, None)); east = c.x > 77560 or c.y < 74760; royal = 76750 < c.x < 77010 and c.y > 74950
+    key, S = near.get(bi, (None, None)); east = CENTRE and (c.x > 77560 or c.y < 74760); royal = CENTRE and 76750 < c.x < 77010 and c.y > 74950
     if S: st = S['st']
     elif H < 3.4: st = 'low'
     elif flat > .55 and (H > 9 or ft.area > 500): st = 'modern'
+    elif not CENTRE and ft.area > 650 and sum(f[4] for f, n in zip(F, no) if n[2] > .93) > .5 * roofA: st = 'modern'      # halles et centres d'affaires à toit presque plat
     else: st = 'classic'
     stats[st] += 1
     if S is None:
         if st == 'modern':
             ly, co = MOD[r.integers(len(MOD))]; rib = r.random() < .4; S = dict(wall=srgb(co), layer=ly, win=3, bay=1.5 if rib else 2.7, gf=4.2, fl=3.55, ww=1.38 if rib else 1.8, wh=2.05 if rib else 2.0, frame='#2a2d31' if r.random() < .7 else '#8b8d8e', shops=1)
+            if not CENTRE and H < 13 and ft.area > 1400 and r.random() < .7: S = dict(wall=srgb(['#b9bdbf', '#8d9296', '#d8d9d6', '#6f777d', '#a9a294'][r.integers(5)]), layer='metal', win=3, bay=5.2, gf=4.8, fl=4.2, ww=3.9, wh=1.5, frame='#3a3f44', shops=0)      # halle : bardage et bandeaux
+            elif not CENTRE and (H > 24 or H > 12 and ft.area > 900) and r.random() < (.75 if H > 24 else .45): S = dict(GLASS, wall=srgb(['#6d747b', '#9aa0a4', '#4b5056', '#b3aa9a', '#5d6a72'][r.integers(5)]), bay=[1.6, 1.6, 2.8][r.integers(3)], shops=1); S['ww'] = S['bay'] - .1
         else:
-            stone = r.random() < (.55 if royal or c.y < 74760 else .2); co = srgb(['#cdb283', '#d6bf94', '#c7b08a', '#c0a274'][r.integers(4)]) if stone else srgb(WALLS[r.integers(len(WALLS))]) * r.uniform(.86, 1.0)
+            stone = r.random() < (.55 if royal or CENTRE and c.y < 74760 else .2); co = srgb(['#cdb283', '#d6bf94', '#c7b08a', '#c0a274'][r.integers(4)]) if stone else srgb(WALLS[r.integers(len(WALLS))]) * r.uniform(.86, 1.0)
             S = dict(wall=co, layer='ashlar' if stone else 'plaster', win=1 if r.random() < .12 else 0, bay=r.uniform(2.35, 3.0), gf=r.uniform(3.5, 4.1), fl=r.uniform(3.1, 3.5), ww=r.uniform(1.02, 1.25), wh=r.uniform(1.75, 2.1), frame=FRAMES[r.integers(len(FRAMES))], shops=1)
     trim = srgb(['#cbb48a', '#d2c3a2', '#c4ab7e', '#d8d2c2'][r.integers(4)]) if S['layer'] == 'plaster' else S['wall'] * 1.06; frame = srgb(S['frame']); shut = st == 'classic' and r.random() < .22 and not royal; balc = st in ('classic', 'stone') and r.random() < .4; pil = st == 'classic' and r.random() < .55; band = st in ('classic', 'stone') and r.random() < .7
     slate = srgb(['#474a52', '#43474f', '#4e4f55', '#3f434b'][r.integers(4)]) * r.uniform(.85, 1.1); rl = 'slate'

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 
 export const G = {
-  tA: { value: null as THREE.Texture | null }, tN: { value: null as THREE.Texture | null }, tBake: { value: null as THREE.Texture | null }, uZone: { value: new THREE.Vector4() },
+  tA: { value: null as THREE.Texture | null }, tN: { value: null as THREE.Texture | null }, tBake: { value: null as THREE.Texture | null }, uZone: { value: new THREE.Vector4() }, /** Page de chaque carré de 100 m : colonne, ligne, présence, tuile chargée. */ tPG: { value: null as THREE.Texture | null }, uAtl: { value: 1 },
   uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uTime: { value: 0 }, uFar: { value: 220 }, uFogA: { value: new THREE.Color(0.62, 0.72, 0.86) }, uFogB: { value: new THREE.Color(1.5, 1.05, 0.68) }, uFogD: { value: 0.00034 }, uWet: { value: 0 }, uRain: { value: 0 },
   /** 0 jour, 1 nuit. L'alpha des cartes de lumière vaut alors la part visible des lampadaires, non du soleil. */
   uNight: { value: 0 }, uAmb: { value: 0.62 }, uFl: { value: 0.026 }, tLI: { value: null as THREE.Texture | null }, tLP: { value: null as THREE.Texture | null },
@@ -29,15 +29,21 @@ export function patchChunks(): void {
   #endif`;
 }
 
-const COMMON = /* glsl */`
-  uniform sampler2DArray tA, tN; uniform sampler2D tBake; uniform vec4 uZone; uniform vec3 uSunCol; uniform float uTime, uFar, uWet, uRain, uNight, uAmb, uFl; uniform highp sampler2D tLI, tLP; uniform vec4 uHL[6], uHD[6];
+/** Retrouve la page d'un point (est, nord) ; z vaut 0 hors de la zone. `lampCase` : case de 4 m de la grille des lampadaires. */
+export const PAGES = /* glsl */`
+  uniform sampler2D tPG; uniform vec4 uZone; uniform float uAtl;
+  vec4 pageOf(vec2 en, out vec2 f) { vec2 q = (en - uZone.xy) / 100.0, c = floor(q); f = q - c; if (c.x < 0.0 || c.y < 0.0 || c.x >= uZone.z || c.y >= uZone.w) return vec4(0.0); return floor(texelFetch(tPG, ivec2(c), 0) * 255.0 + 0.5); }
+  ivec2 lampCase(vec2 en) { vec2 f; vec4 p = pageOf(en, f); return p.z < 0.5 ? ivec2(-1) : ivec2(p.xy * 25.0 + floor(f * 25.0)); }
+`;
+const COMMON = /* glsl */`${PAGES}
+  uniform sampler2DArray tA, tN; uniform sampler2D tBake; uniform vec3 uSunCol; uniform float uTime, uFar, uWet, uRain, uNight, uAmb, uFl; uniform highp sampler2D tLI, tLP; uniform vec4 uHL[6], uHD[6];
   #define BAKED_SUN bakedSun
   #define AMBK 1.45
   float bakedSun = 1.0; vec3 bakedE = vec3(0.0); float specOcc = 1.0, lampVis = 1.0;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p) { return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.27 + vnoise(p * 4.1 + 3.3) * 0.15; }
-  vec4 groundBake(vec3 w) { vec2 q = (w.xz * vec2(1.0, -1.0) - uZone.xy) / (uZone.zw - uZone.xy); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return mix(vec4(0.7, 0.8, 1.0, 1.0), vec4(0.03, 0.055, 0.12, 1.0), uNight); vec4 b = texture2D(tBake, q); return vec4(b.rgb * b.rgb * 4.0, b.a); }
+  vec4 groundBake(vec3 w) { vec2 f; vec4 pg = pageOf(w.xz * vec2(1.0, -1.0), f); if (pg.z < 0.5) return mix(vec4(0.7, 0.8, 1.0, 1.0), vec4(0.03, 0.055, 0.12, 1.0), uNight); vec4 b = texture2D(tBake, (pg.xy * 102.0 + 1.0 + f * 100.0) / (102.0 * uAtl)); return vec4(b.rgb * b.rgb * 4.0, b.a); }
 `;
 const NRM = /* glsl */`
   vec3 bump(vec3 N, vec3 P, vec2 uv, vec2 m, float k) { vec3 q0 = dFdx(P), q1 = dFdy(P); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, N), b = cross(N, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float s = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (m.x * s * k) + B * (m.y * s * k) + N); }
@@ -53,7 +59,7 @@ const LIGHTMAPS = /* glsl */`
   #endif
   #if defined( RE_Direct )
     if (uNight > 0.5) {
-      IncidentLight ll; ll.visible = true; ivec2 cc = ivec2(floor((vec2(vWp.x, -vWp.z) - uZone.xy) / 4.0)); vec4 id = cc.x < 0 || cc.y < 0 ? vec4(0.0) : texelFetch(tLI, cc, 0);
+      IncidentLight ll; ll.visible = true; ivec2 cc = lampCase(vec2(vWp.x, -vWp.z)); vec4 id = cc.x < 0 || cc.y < 0 ? vec4(0.0) : texelFetch(tLI, cc, 0);
       if (lampVis > 0.004) for (int i = 0; i < 4; i++) { if (id[i] < 0.5) break; vec4 lp = texelFetch(tLP, ivec2(int(id[i] + 0.5), 0), 0); vec3 v = lp.xyz - vWp; float r2 = dot(v, v), r = sqrt(r2); if (r > 33.5) continue; float c = v.y / max(r, 1e-3), f = clamp((34.0 - r) / 14.0, 0.0, 1.0);
         float k = lp.w < 0.5 ? 150.0 * clamp(c * 1.15 + 0.1, 0.03, 1.0) : 24.0 * clamp(0.62 + 0.38 * c, 0.2, 1.0); ll.color = (lp.w < 0.5 ? vec3(1.0, 0.80, 0.56) : vec3(1.0, 0.62, 0.30)) * (k * f * f * (3.0 - 2.0 * f) / max(r2, 0.5) * lampVis); ll.direction = normalize((viewMatrix * vec4(v, 0.0)).xyz);
         RE_Direct(ll, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }
