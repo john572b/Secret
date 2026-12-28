@@ -30,6 +30,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - **Bâtiments pleins** : murs descendus jusqu'au terrain, dessous fermés, double face et noyau opaque. `pipeline/chk_through.py` mesure s'il reste un trou.
 - **Végétation** : arbres placés d'après le LiDAR, en 3D près de la caméra, en vignettes éclairées au loin.
 - **Chargement au fil de la route** (`src/world.ts`) : la ville est découpée en 127 lots ; seuls ceux à moins de 500 à 1 100 m sont en mémoire, avec anticipation dans le sens de la marche. `tools/stream.cjs` mesure ce qui manque autour de la voiture sous un débit limité.
+- **Poids** (`pipeline/leger.py`, `mesh` dans `src/world.ts`) : le sol est rangé en écart au relief, la lumière précalculée est débarrassée de son grain sous 3 à 4 niveaux sur 255 ; les tuiles perdent 30 %.
 - **Second plan** (`pipeline/s6_decor.py`, `src/decor.ts`) : au bord de la zone, volumes officiels simplifiés de 5 100 bâtiments et 57 800 arbres relevés, jusqu'à 650 m, puis relief et photo aérienne sur 12 × 11 km.
 - **Image finale** : occlusion ambiante, halo, étalonnage, reflets en temps réel sur la carrosserie.
 - **Adaptation** : la résolution puis le niveau de qualité baissent seuls si l'image ralentit.
@@ -39,7 +40,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 | Dossier | Rôle |
 |---|---|
 | `pipeline/` | Des données ouvertes aux fichiers du monde. `run.sh` décrit les étapes, par secteur ; environ quatre heures sur quatre cœurs, hors téléchargement |
-| `public/w`, `public/tex` | Monde et matières générés, environ 340 Mo, chargés au fil de la route |
+| `public/w`, `public/tex` | Monde et matières générés, environ 265 Mo, chargés au fil de la route |
 | `src/` | Rendu, physique, trafic, passants, tram, son, interface |
 | `test/` | Tests sans écran : la vraie voiture roule dans le vrai monde |
 

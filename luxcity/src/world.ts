@@ -22,6 +22,26 @@ export const getBin = (u: string): Promise<ArrayBuffer> => fresh(u).then(gunzip)
 /** Plans d'octets différenciés → enregistrements entrelacés. */
 export function unplane(b: Uint8Array, o: number, n: number, stride: number): Uint8Array<ArrayBuffer> { const r = new Uint8Array(n * stride); for (let k = 0; k < stride; k++) { let a = 0, p = o + k * n; for (let i = k; i < r.length; i += stride) { a = (a + b[p++]) & 255; r[i] = a; } } return r; }
 
+/** Tableau de nombres à virgule, en plans d'octets compressés. */
+export const floats = (b: Uint8Array, k: number): Float32Array => new Float32Array(unplane(b, 0, b.length / k / 4, k * 4).buffer);
+/** Relief : écarts dans les deux sens par page de 51 × 51, en 1/200 m. */
+export function relief(b: Uint8Array): Float32Array { const n = b.length / 2, u = new Uint16Array(unplane(b, 0, n, 2).buffer), H = new Float32Array(n), q = new Int16Array(2601); for (let c = 0, k = 0; k < n; c++) { for (let j = 0, i = 0; j < 51; j++) { let a = 0; for (let x = 0; x < 51; x++, i++, k++) { const z = u[k]; a += (z >>> 1) ^ -(z & 1); q[i] = a + (j ? q[i - 51] : 0); H[k] = q[i] / 200; } } } return H; }
+/** Sommets et index d'une tuile : défait les prédictions de pipeline/leger.py. `h` : début de la page de relief, ou -1. */
+export function mesh(b: Uint8Array, m: MeshRec, c: number[], H: Float32Array, h: number): { v: Uint8Array<ArrayBuffer>; ix: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer> } {
+  const v = unplane(b, m.v, m.n, 24), s = new Int16Array(v.buffer), ix = m.n > 65535 ? new Uint32Array(m.i) : new Uint16Array(m.i);
+  if (m.g === 'g') {
+    for (let i = 0; i < s.length; i += 12) { const z = s[i + 2] & 65535; let p = 0; if (h >= 0) { const x = Math.max(0, Math.min(49.9999, (s[i] / 256 + 50) / 2)), y = Math.max(0, Math.min(49.9999, (s[i + 1] / 256 + 50) / 2)), a = x | 0, j = y | 0, u = x - a, w = y - j, k = h + j * 51 + a; p = Math.floor(((H[k] * (1 - u) + H[k + 1] * u) * (1 - w) + (H[k + 51] * (1 - u) + H[k + 52] * u) * w - c[2]) * 256 + 0.5); } s[i + 2] = p + ((z >>> 1) ^ -(z & 1)); }
+    const n = m.i, o = m.x; let t = 0; for (let i = 0; i < n; i++) { const a = t - (b[o + i] | b[o + n + i] << 8 | b[o + 2 * n + i] << 16); ix[i] = a; if (a >= t) t = a + 1; }
+  } else {
+    for (let i = 0; i < s.length; i += 12) s[i + 6] += s[i + 2]; for (let i = 18; i < v.length; i += 24) light4(v, i);
+    const d = new Uint32Array(unplane(b, m.x, m.i, 4).buffer); let a = 0; for (let i = 0; i < m.i; i++) { const z = d[i]; a += (z >>> 1) ^ -(z & 1); ix[i] = a; }
+  }
+  return { v, ix };
+}
+const light4 = (v: Uint8Array, i: number): void => { v[i] += v[i + 1]; v[i + 2] += v[i + 1]; };
+/** Lumière de nuit d'une tuile : rouge et bleu rangés relativement au vert. */
+const nightBytes = (b: Uint8Array, o: number, n: number): Uint8Array<ArrayBuffer> => { const v = unplane(b, o, n, 4); for (let i = 0; i < v.length; i += 4) light4(v, i); return v; };
+
 export async function loadArray(size: number, n: number, kind: 'a' | 'n', aniso: number, tick: () => void): Promise<THREE.DataArrayTexture> {
   const d = new Uint8Array(size * size * 4 * n); const cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d', { willReadFrequently: true })!; let next = 0;
   const work = async () => { for (;;) { const i = next++; if (i >= n) return; const bm = await createImageBitmap(await (await fetch(`${TEX}${String(i).padStart(2, '0')}_${kind}.jpg`)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); c.drawImage(bm, 0, 0, size, size); d.set(c.getImageData(0, 0, size, size).data, i * size * size * 4); bm.close(); tick(); } };
@@ -43,12 +63,12 @@ export class World {
   idx!: Index; pages!: Pages; group = new THREE.Group(); near = windowGeometries(false); farG = windowGeometries(true); mats: Record<string, THREE.Material> = {}; wm = windowMaterial(); walls!: Float32Array; props!: Float32Array; trees!: Float32Array; /** Arbres du second plan, hors de la zone. */ woods!: Float32Array; far!: Far;
   private H!: Float32Array; private S!: Uint8Array; private pg!: THREE.DataTexture; private bakes: Record<string, THREE.Texture> = {}; private lots: Lot[] = []; private busy = 0; private isNight = false; private lent = false; private at = new THREE.Vector3(1e9, 0, 0); winDist = 130; /** Rayon de chargement, en mètres. */ reach = 900;
   async init(tick: () => void): Promise<void> {
-    const [ix, hb, sf, wl, pr, tr, wo, far] = await Promise.all([getBin(BASE + 'monde.bin'), getBin(BASE + 'relief.bin'), this.pixels('surf.png'), ...['walls', 'props', 'trees', 'arbres_loin'].map((n) => fresh(BASE + n + '.bin').then((r) => r.arrayBuffer())), Far.load()]) as [ArrayBuffer, ArrayBuffer, ImageData, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, Far];
+    const [ix, hb, sf, wl, pr, tr, wo, far] = await Promise.all([getBin(BASE + 'monde.bin'), getBin(BASE + 'relief.bin'), this.pixels('surf.png'), ...['walls', 'props', 'trees', 'arbres_loin'].map((n) => getBin(BASE + n + '.bin')), Far.load()]) as [ArrayBuffer, ArrayBuffer, ImageData, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, Far];
     const I = this.idx = JSON.parse(new TextDecoder().decode(ix)) as Index, [x0, y0, w, h] = I.grid, id = new Int16Array(w * h).fill(-1), pt = new Uint8Array(w * h * 4); I.cells.forEach(([i, j], n) => { id[j * w + i] = n; pt.set([n % I.atlas, Math.floor(n / I.atlas), 255, 0], (j * w + i) * 4); }); this.pages = new Pages(x0, y0, w, h, I.atlas, id); this.far = far;
     this.pg = new THREE.DataTexture(pt, w, h, THREE.RGBAFormat); this.pg.minFilter = this.pg.magFilter = THREE.NearestFilter; this.pg.needsUpdate = true; G.tPG.value = this.pg; G.uAtl.value = I.atlas; G.uZone.value.set(x0, y0, w, h);
-    const m = I.cells.length, q = new Int16Array(unplane(new Uint8Array(hb), 0, m * 2601, 2).buffer); this.H = new Float32Array(m * 2601); for (let c = 0, k = 0; c < m; c++) { let a = 0; for (let i = 0; i < 2601; i++, k++) { a = (a + q[k]) << 16 >> 16; this.H[k] = a / 200; } }
+    const m = I.cells.length; this.H = relief(new Uint8Array(hb));
     this.S = new Uint8Array(m * 10000); for (let n = 0; n < m; n++) { const u = (n % I.atlas) * 100, v = Math.floor(n / I.atlas) * 100; for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) this.S[n * 10000 + y * 100 + x] = sf.data[((v + y) * sf.width + u + x) * 4]; }
-    this.walls = new Float32Array(wl); this.props = new Float32Array(pr); this.trees = new Float32Array(tr); this.woods = new Float32Array(wo); for (let i = 0; i < I.lots; i++) this.lots.push({ i, ch: [], x: 0, y: 0, tiles: [], swap: [], state: 'non', dead: false, night: false, tries: 0 }); for (const c of I.chunks) this.lots[c.o[0]].ch.push(c);
+    [this.walls, this.props, this.trees, this.woods] = ([[wl, 5], [pr, 7], [tr, 7], [wo, 7]] as [ArrayBuffer, number][]).map(([a, k]) => floats(new Uint8Array(a), k)); for (let i = 0; i < I.lots; i++) this.lots.push({ i, ch: [], x: 0, y: 0, tiles: [], swap: [], state: 'non', dead: false, night: false, tries: 0 }); for (const c of I.chunks) this.lots[c.o[0]].ch.push(c);
     this.mats = { g: worldMaterial(true), b: worldMaterial(false), d: worldMaterial(false, true) }; tick();
   }
   private async bake(k: 'jour' | 'nuit'): Promise<THREE.Texture> { const [a, b] = await Promise.all([this.pixels(`sol_${k}.webp`), this.pixels(`sol_${k}_a.webp`)]); for (let i = 0; i < a.data.length; i += 4) a.data[i + 3] = b.data[i]; const t = new THREE.DataTexture(new Uint8Array(a.data.buffer), a.width, a.height, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }
@@ -59,7 +79,7 @@ export class World {
     for (const l of this.lots) if (l.state === 'oui') this.light(l); G.tBake.value = this.bakes[k];
   }
   private light(l: Lot): void { for (const s of l.swap) for (const g of s.g) g.setAttribute(s.name, (this.isNight && s.night ? s.night : s.day) as THREE.BufferAttribute); }
-  private nightOf(l: Lot, c: Chunk, b: Uint8Array): void { let W: Uint8Array | undefined; for (const s of l.swap) if (s.c === c) { if (s.name === 'iB') { W ??= unplane(b, s.k, s.stride, 4); s.night = new THREE.InstancedBufferAttribute(W.slice(s.at * 4, (s.at + s.n) * 4), 4, true); } else s.night = new THREE.BufferAttribute(unplane(b, s.k, s.n, 4), 4, true); } }
+  private nightOf(l: Lot, c: Chunk, b: Uint8Array): void { let W: Uint8Array | undefined; for (const s of l.swap) if (s.c === c) { if (s.name === 'iB') { W ??= unplane(b, s.k, s.stride, 4); s.night = new THREE.InstancedBufferAttribute(W.slice(s.at * 4, (s.at + s.n) * 4), 4, true); } else s.night = new THREE.BufferAttribute(nightBytes(b, s.k, s.n), 4, true); } }
   async pixels(f: string): Promise<ImageData> { const bm = await createImageBitmap(await (await fresh(BASE + f)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(bm, 0, 0); return x.getImageData(0, 0, bm.width, bm.height); }
   private dist(l: Lot, x: number, z: number): number { let d = 1e9; for (const c of l.ch) d = Math.min(d, Math.hypot(c.c[0] - x, c.c[1] + z)); return Math.max(0, d - 70); }
   /** Lots encore absents à moins de `R` mètres. */
@@ -80,7 +100,7 @@ export class World {
     const T = { c: new THREE.Vector3(c.c[0], 10, -c.c[1]), near: [] as THREE.Mesh[], far: [] as THREE.Mesh[], dec: [] as THREE.Mesh[], all: [] as THREE.Object3D[] };
     for (const m of c.m) {
       if (old) await tour(); if (l.dead) break;
-      const v = unplane(b, m.v, m.n, 24), s = new Int16Array(v.buffer); const dx = new Uint32Array(unplane(b, m.x, m.i, 4).buffer); let a = 0; const ix = m.n > 65535 ? new Uint32Array(m.i) : new Uint16Array(m.i); for (let i = 0; i < m.i; i++) { const z = dx[i]; a += (z >>> 1) ^ -(z & 1); ix[i] = a; }
+      const { v, ix } = mesh(b, m, c.c, this.H, this.pages.at(c.c[0], c.c[1]) * 2601), s = new Int16Array(v.buffer);
       const g = new THREE.BufferGeometry(); // passe en Y vertical
       for (let i = 0; i < s.length; i += 12) { const y = s[i + 1]; s[i + 1] = s[i + 2]; s[i + 2] = -y; } const n8 = new Int8Array(v.buffer); for (let i = 6; i < n8.length; i += 24) { const y = n8[i + 1]; n8[i + 1] = n8[i + 2]; n8[i + 2] = -y; }
       const i16 = new THREE.InterleavedBuffer(s, 12), i8 = new THREE.InterleavedBuffer(n8, 24), u8 = new THREE.InterleavedBuffer(v, 24);

@@ -1,4 +1,5 @@
 """Second plan : volumes officiels des bâtiments (murs et toits simples) et arbres relevés, entre le bord de la zone et 650 m au-delà. Écrit decor.bin, decor.json, arbres_loin.bin et loin_bati.npy."""
+from leger import gz
 import sys, json, gzip, pyogrio, cv2, rasterio.features, rasterio.transform
 from common import *
 from s2_buildings_face import face
@@ -32,5 +33,5 @@ open(f'{OUT}/decor.bin', 'wb').write(buf); json.dump(J, open(f'{OUT}/decor.json'
 tf = rasterio.transform.from_origin(FE, FN, 8, 8); sh = (1408, 1536); m = rasterio.features.rasterize([(p, 1) for p in mask], sh, transform=tf, all_touched=True).astype(bool); np.save(D0 + 'loin_bati.npy', m)
 # arbres : un par maille de 8 m où le relevé dépasse 5 m, hors bâtiments, au-delà de la bande déjà plantée
 t, s = np.load(D0 + 'mnt_far2.npy'), np.load(D0 + 'mns_far2.npy'); h = s - t; U6 = U.buffer(58); inn = rasterio.features.rasterize([(B.difference(U6).intersection(U.buffer(520)), 1)], sh, transform=tf).astype(bool); allb = rasterio.features.rasterize([(shapely.box(*shapely.bounds(q)), 1) for q in g], sh, transform=tf, all_touched=True).astype(bool); ok = (h > 5) & (h < 36) & inn & ~allb; j, i = np.nonzero(ok); dens = r.random(len(j)) < np.where(h[j, i] > 12, .55, .8); j, i = j[dens], i[dens]
-e, n = FE + 8 * (i + r.random(len(i))), FN - 8 * (j + r.random(len(i))); H = np.clip(h[j, i] * 1.22, 6, 32) * r.uniform(.85, 1.12, len(i)); R = np.clip(.24 * H + 1, 2, 7); sp = r.choice([0, 1, 1, 2], len(i)); sp = np.where((H > 14) & (r.random(len(i)) < .12), 4, sp); np.c_[e - OX, n - OY, t[j, i] - OZ, H, R, sp, r.random(len(i))].astype('f4').tofile(f'{OUT}/arbres_loin.bin')
+e, n = FE + 8 * (i + r.random(len(i))), FN - 8 * (j + r.random(len(i))); H = np.clip(h[j, i] * 1.22, 6, 32) * r.uniform(.85, 1.12, len(i)); R = np.clip(.24 * H + 1, 2, 7); sp = r.choice([0, 1, 1, 2], len(i)); sp = np.where((H > 14) & (r.random(len(i)) < .12), 4, sp); AL = np.c_[e - OX, n - OY, t[j, i] - OZ, H, R, sp, r.random(len(i))].astype('f4').view('u1').reshape(-1, 28).T.copy(); AL[:, 1:] -= AL[:, :-1].copy(); open(f'{OUT}/arbres_loin.bin', 'wb').write(gz(AL.tobytes()))
 print(nb, 'bâtiments', nv, 'sommets', nt, 'triangles', len(J), 'dalles', round(len(buf) / 1e6, 1), 'Mo,', len(i), 'arbres')
