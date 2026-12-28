@@ -19,7 +19,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 
 - **Géométrie** : bâtiments officiels LOD 2.2 habillés de vraies fenêtres en creux, corniches, lucarnes et vitrines avec intérieurs en parallaxe. Ponts et monuments modélisés à part.
 - **Lumière** : la lumière indirecte et l'ombre lointaine du soleil sont précalculées par lancer de rayons (`pipeline/s5_bake.py`). Le soleil proche utilise des ombres dynamiques en cascade.
-- **Nuit** (`src/night.ts`) : environ 3 000 lampadaires éclairent chaque pixel, avec leurs ombres précalculées (`s5_bake.py nuit`). Fenêtres allumées par logement, phares, pluie et parapluies.
+- **Nuit** (`src/night.ts`) : environ 7 000 lampadaires éclairent chaque pixel, avec leurs ombres précalculées (`s5_bake.py nuit`). Fenêtres allumées par logement, phares, pluie et parapluies.
 - **Sol mouillé** : film d'eau et flaques, reflets par lancer de rayons dans l'image (`WetPass`).
 - **Tram** (`pipeline/s15_tram.py`, `circuit.py`, `s3_tram.py`, `src/traffic.ts`) : tracé, 24 arrêts, quais, voies en herbe et sections sans caténaire relevés dans OpenStreetMap. Vingt-deux rames circulent en boucle, s'arrêtent partout et changent de voie aux vrais aiguillages des deux terminus.
 - **Profil des voies** (`pipeline/s17_profil.py`, `s1_profil.py`) : 8 % de pente au plus ; le terrain est calé dessus au bout des ponts récents.
@@ -29,8 +29,8 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - **Rues** : voitures, passants, panneaux et mobilier modélisés dans `pipeline/s13_rues.py`, posés d'après OpenStreetMap quand la donnée existe.
 - **Bâtiments pleins** : murs descendus jusqu'au terrain, dessous fermés, double face et noyau opaque. `pipeline/chk_through.py` mesure s'il reste un trou.
 - **Végétation** : arbres placés d'après le LiDAR, en 3D près de la caméra, en vignettes éclairées au loin.
-- **Chargement au fil de la route** (`src/world.ts`) : la ville est découpée en 49 lots ; seuls ceux à moins de 500 à 1 100 m sont en mémoire, avec anticipation dans le sens de la marche. `tools/stream.cjs` mesure ce qui manque autour de la voiture sous un débit limité.
-- **Second plan** (`pipeline/s6_decor.py`, `src/decor.ts`) : au bord de la zone, volumes officiels simplifiés de 6 770 bâtiments et 27 500 arbres relevés, jusqu'à 650 m, puis relief et photo aérienne sur 12 × 11 km.
+- **Chargement au fil de la route** (`src/world.ts`) : la ville est découpée en 127 lots ; seuls ceux à moins de 500 à 1 100 m sont en mémoire, avec anticipation dans le sens de la marche. `tools/stream.cjs` mesure ce qui manque autour de la voiture sous un débit limité.
+- **Second plan** (`pipeline/s6_decor.py`, `src/decor.ts`) : au bord de la zone, volumes officiels simplifiés de 5 100 bâtiments et 57 800 arbres relevés, jusqu'à 650 m, puis relief et photo aérienne sur 12 × 11 km.
 - **Image finale** : occlusion ambiante, halo, étalonnage, reflets en temps réel sur la carrosserie.
 - **Adaptation** : la résolution puis le niveau de qualité baissent seuls si l'image ralentit.
 
@@ -38,8 +38,8 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 
 | Dossier | Rôle |
 |---|---|
-| `pipeline/` | Des données ouvertes aux fichiers du monde. `run.sh` décrit les étapes, par secteur ; environ une heure et demie sur quatre cœurs, hors téléchargement |
-| `public/w`, `public/tex` | Monde et matières générés, environ 160 Mo, chargés au fil de la route |
+| `pipeline/` | Des données ouvertes aux fichiers du monde. `run.sh` décrit les étapes, par secteur ; environ quatre heures sur quatre cœurs, hors téléchargement |
+| `public/w`, `public/tex` | Monde et matières générés, environ 340 Mo, chargés au fil de la route |
 | `src/` | Rendu, physique, trafic, passants, tram, son, interface |
 | `test/` | Tests sans écran : la vraie voiture roule dans le vrai monde |
 

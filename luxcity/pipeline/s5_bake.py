@@ -61,7 +61,7 @@ def run(f, jobs):
     with Pool(4, ini) as p: return np.concatenate(p.map(f, jobs, chunksize=1))
 t0 = time.time(); alb = C / math.pi; 
 if NIGHT:
-    direct = alb * run(w_lamp, split(TC, TN))[:, :3]; w = np.load(D + 'windows.npy'); t = w[:, 7].astype(int); lv = window_light(w) / 255; tint = np.array([[1, .62, .32]] * 3 + [[1, .86, .66], [1, .74, .46], [1, .62, .32], [1, .62, .32], [.7, .5, .4]]); e = np.array([.55, .55, .6, .8, 1.5, .5, .5, .15])[t]; direct[-len(w) * 2:] = np.tile(tint[t] * (lv * e)[:, None], (2, 1))
+    direct = alb * run(w_lamp, split(TC, TN))[:, :3]; w = np.load(D + 'windows.npy'); t = w[:, 7].astype(int); lv = window_light(w) / 255; tint = np.array([[1, .62, .32]] * 3 + [[1, .86, .66], [1, .74, .46], [1, .62, .32], [1, .62, .32], [.7, .5, .4]]); e = np.array([.55, .55, .6, .8, 1.5, .5, .5, .15])[t]; direct[len(direct) - len(w) * 2:] = np.tile(tint[t] * (lv * e)[:, None], (2, 1))
 else: vis = run(w_sun, split(TC, TN)); direct = alb * ES * (vis * np.maximum(TN @ SUN, 0))[:, None]
 RAD = direct.astype('f4'); print(len(I), 'triangles', round(time.time() - t0), 's', flush=True)
 nl = len(I) - len(crowns()[1]) - len(panes()[1]); e1 = run(w_g, split(TC, TN, 10 if QUICK else 16)); RAD = (direct + C * e1).astype('f4'); print('rebond 1', round(time.time() - t0), 's', flush=True)

@@ -134,7 +134,7 @@ take('path', path.intersection(unary_union([green, wood, gm])).difference(plaza)
 pickle.dump(dict(cls=cls, R=R, tram=tram, ponts=PTS, adolphe=(AD0, AD1), viaduc=(VI0, VI1), spans=SP, Rdeck=RD_, Road=Road, water=water, wood=wood, green=unary_union([green, gm]), plaza=plaza), open(D + 'ground.pkl', 'wb'))
 # --- maillage
 T = lambda h: srgb(h)
-STY = dict(tgrass=('grass', T('#68793c'), 0), ballast=('rubble', T('#6b6258'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06), terre=('forest', T('#8d7a5c'), .06),
+STY = dict(tgrass=('grass', T('#68793c'), 0), ballast=('rubble', T('#6b6258'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06), terre=('lawn', T('#93866a'), .06),
            plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#5c5138'), 0), grass=('grass', T('#68793c'), .1), gm=('grass', T('#63743a'), .06), pave=('sidewalk', T('#a49a8b'), .12))
 cx, cy = np.meshgrid(np.arange(X0, X1, STEP), np.arange(Y0, Y1, STEP)); cells = shapely.box(cx.ravel(), cy.ravel(), cx.ravel() + STEP, cy.ravel() + STEP); tree = shapely.STRtree(cells)
 nrm = lambda e, n: (lambda a, b: np.stack([-a, -b, np.ones_like(a)], -1) / np.sqrt(a * a + b * b + 1)[..., None])((hf(e + 1, n) - hf(e - 1, n)) / 2, (hf(e, n + 1) - hf(e, n - 1)) / 2)

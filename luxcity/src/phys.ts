@@ -38,9 +38,9 @@ export class Phys {
   /** Pousse un disque hors des murs, poteaux et parapets ; `f` reçoit la normale (x est, z sud), la pénétration et le point. */
   walls(x: number, N: number, r: number, y: number, f: (nx: number, nz: number, pen: number, cx: number, cz: number) => void): void {
     const d = this.deck(x, N, y + 0.3), S = this.S;
+    this.edge(x, N, r, f);                                     // aussi sur les ponts : certains sortent de la zone
     if (d && d.p) { for (const o of d.p.out) for (let i = 0; i + 1 < o.length; i++) { const p = o[i], q = o[i + 1]; if (p[2]) continue; const ex = q[0] - p[0], ey = q[1] - p[1], L = ex * ex + ey * ey; if (L < 1e-6) continue; const t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (N - p[1]) * ey) / L)), dx = x - p[0] - ex * t, dy = N - p[1] - ey * t, e = Math.hypot(dx, dy), pen = r + 0.3 - e; if (pen > 0 && e > 1e-5) f(dx / e, -dy / e, pen, x - dx / e * r, -(N - dy / e * r)); } return; }
     if (d && d.u) { const pen = Math.abs(d.y) + r - (d.half - 0.3); if (pen > 0) { const s = -Math.sign(d.y), nx = -d.u[1] * s, nN = d.u[0] * s; f(nx, -nN, pen, x - nx * r, -(N - nN * r)); } return; }
-    this.edge(x, N, r, f);
     const g = this.grid.get(this.key(x, N));
     if (g) for (const i of g) {
       const k = i * 5, w = S[k + 4], zb = this.zb[i]; if (w === 2) continue; if (w ? y > zb + 1.1 || y < zb - 4 : y > zb + 30 || y < zb - 6) continue;
