@@ -141,12 +141,22 @@ for k in range(8):
     G.box((p + q) / 2 + [0, 0, 3.2], d, nn * .04, [0, 0, .42], L['metal'], srgb('#2f4a40'))
 
 # ================= REMPARTS ET MURS DE SOUTÈNEMENT
+# seuils : raccord sans jour entre tablier et terrain, aux deux bouts de chaque pont
+def sills(B, zf, zones):
+    for s0, sg in ((0., -1), (B.L, 1)):
+        for ya, yb, la, ti, dz in zones:
+            Y = np.linspace(ya, yb, max(2, int(abs(yb - ya) / .5) + 1)); m = len(Y); a = B(s0 - sg * .15, Y, float(zf(s0)) + dz + .004); e = B(s0 + sg * 1.3, Y, 0); e[:, 2] = hf(e[:, 0] + OX, e[:, 1] + OY) + dz - .004
+            q = np.arange(m - 1); I_ = np.stack([q, q + m, q + m + 1, q, q + m + 1, q + 1], -1); G.add(np.concatenate([a, e]), [0, 0, 1], np.concatenate([np.stack([Y * 0, Y], -1), np.stack([Y * 0 + 1.45, Y], -1)]), L[la], srgb(ti), I_)
+sills(B, zd, [(.1, 7.35, 'asphalt', '#5d5d5f', 0), (-7.35, .1, 'granite', '#a39c90', 0), (7.35, 9.05, 'sidewalk', '#a49a8b', .12), (-9.05, -7.35, 'sidewalk', '#a49a8b', .12)])
+sills(V, zv, [(-6.6, 6.6, 'asphalt', '#5d5d5f', 0), (6.6, 8.75, 'sidewalk', '#a49a8b', .12), (-8.75, -6.6, 'sidewalk', '#a49a8b', .12)])
+ROAD_CUT = unary_union([r['g'].buffer(r['w'] / 2 + .4, cap_style='flat') for r in gr['R'] if r['h'] not in ('service',)] + [LineString(gr['adolphe']).buffer(9.4, cap_style='square'), LineString(gr['viaduc']).buffer(9.1, cap_style='square')])
 from shapely.ops import substring
 FB = unary_union(foot); shapely.prepare(FB); RD = gr['Road'].buffer(.4); nw = 0
 for i, p, t, r in W:
     k = t.get('barrier')
     if k not in ('retaining_wall', 'wall', 'city_wall') or t.get('tunnel') == 'yes' or len(p) < 2: continue
     g = LineString(p).intersection(box(X0, Y0, X1, Y1)).difference(RD)
+    g = g.difference(ROAD_CUT)   # un mur ne barre jamais une chaussée
     for l in [substring(m_, a_, min(a_ + 120, m_.length)) for m_ in (g.geoms if hasattr(g, 'geoms') else [g]) if m_.geom_type == 'LineString' for a_ in np.arange(0, m_.length, 120)]:
         if l.geom_type != 'LineString' or l.length < 1.5: continue
         c = np.asarray(shapely.segmentize(l, 3.0).coords); d = np.gradient(c, axis=0) if len(c) > 1 else 0; m = np.hypot(*d.T); d = d / np.maximum(m, 1e-9)[:, None]; nn = np.stack([d[:, 1], -d[:, 0]], -1); zl, zr = hf(*(c - nn * 1.7).T), hf(*(c + nn * 1.7).T); lo = np.minimum(np.minimum(zl, zr), hf(*c.T)) - .6; hi = np.maximum(np.maximum(zl, zr), hf(*c.T)) + (1.05 if k != 'retaining_wall' else .55); th = .32 if k != 'city_wall' else .45; q = c - (OX, OY)

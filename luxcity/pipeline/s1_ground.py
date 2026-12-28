@@ -73,7 +73,12 @@ r0, r1, c0, c1 = int((78000 - Y1) / ps), int((78000 - Y0) / ps), int((X0 - 74250
 tf = transform.from_bounds(X0, Y0, X1, Y1, q.shape[1], q.shape[0]); gm = unary_union([shapely.geometry.shape(s) for s, v in features.shapes((ex > .035).astype('u1'), mask=ex > .035, transform=tf)]).buffer(1.5).buffer(-2.5).buffer(1).simplify(.5)
 urban = unary_union([r['g'].buffer(r['w'] / 2 + 2.6) for r in R] + [t.buffer(4) for t in tram]).difference(green)
 gy, gx = np.gradient(gaussian_filter(H, .8), STEP); slope = np.hypot(gx, gy)
-cls, rest = [], Z.difference(B.buffer(-.35))
+def poke(p0, p1, crown, w=9.0):
+    """Bandes où le terrain affleure sous un tablier : on les retire, sinon il traverse la chaussée du pont."""
+    L_ = np.linalg.norm(p1 - p0); u = (p1 - p0) / L_; n = np.array([-u[1], u[0]]); s_ = np.arange(0, L_, .5) + .25; a, b = float(hf(*(p0 - u))), float(hf(*(p1 + u))); zd = a + (b - a) * s_ / L_ + crown * np.sin(np.pi * s_ / L_)
+    y = np.linspace(-w, w, 37); q = p0 + s_[:, None, None] * u + y[None, :, None] * n; hit = (hf(q[..., 0].ravel(), q[..., 1].ravel()).reshape(q.shape[:2]).max(1) > zd - .6); print('affleurement sous tablier', hit.sum() / 2, 'm')
+    return [Polygon([p0 + u * (t - .25) - n * w, p0 + u * (t + .25) - n * w, p0 + u * (t + .25) + n * w, p0 + u * (t - .25) + n * w]) for t in s_[hit]]
+cls, rest = [], Z.difference(B.buffer(-.35)).difference(unary_union(poke(AD0, AD1, .35) + poke(VI0, VI1, 0)))
 def take(name, g):
     global rest
     g = rest.intersection(g).buffer(0); rest = rest.difference(g); cls.append((name, g)); print(name, round(g.area), end=' | ', flush=True)

@@ -74,7 +74,8 @@ function hook(m: THREE.Material): void {
     if (h.vEnd) s.vertexShader = s.vertexShader.replace(/}\s*$/, h.vEnd + '\n}');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vGy;\n#define AMB ${h.amb ?? '1.0'}\n${COMMON}${NRM}${h.fPars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${h.color ?? ''}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${h.rough ?? ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal ?? ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS)
+      .replace('#include <opaque_fragment>', '{ vec3 o = outgoingLight; bool ok = o.r >= 0.0 && o.r < 6e4 && o.g >= 0.0 && o.g < 6e4 && o.b >= 0.0 && o.b < 6e4; if (!ok) outgoingLight = diffuseColor.r >= 0.0 && diffuseColor.r < 2.0 ? diffuseColor.rgb * 0.1 : vec3(0.02); }\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => (m.userData.key as string) + csm!.cascades;
 }
@@ -107,7 +108,7 @@ export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandar
         if (l == 0 || l == 23) a *= vec3(0.70, 0.70, 0.72); diffuseColor.rgb = a * 2.5 * vC.rgb;
         ${decal ? 'if (vL == 21) { float w = fbm(vWp.xz * 3.1) + 0.35 * vnoise(vWp.xz * 19.0); if (w < 0.30) discard; diffuseColor.rgb *= 0.75 + 0.35 * w; }' : ''}
         ${ground ? 'vec4 gb = groundBake(vWp); bakedE = gb.rgb; float bs = gb.a;' : 'bakedE = vB.rgb; float bs = vB.a;'}
-        float cavity = mix(1.0, clamp(dot(a, vec3(0.33)) / 0.4, 0.0, 1.0), 0.35); bakedE *= cavity * AMBK;
+        float cavity = mix(1.0, clamp(dot(a, vec3(0.33)) / 0.4, 0.0, 1.0), 0.35); bakedE *= cavity * AMBK; bakedE = mix(vec3(dot(bakedE, vec3(0.2126, 0.7152, 0.0722))), bakedE, 0.72);
         specOcc = clamp(dot(bakedE, vec3(0.3, 0.5, 0.2)) / 0.62, 0.0, 1.0); bakedSun = mix(1.0, smoothstep(0.15, 0.85, bs), smoothstep(uFar * 0.72, uFar * 0.95, dist)); }`,
     rough: `roughnessFactor = clamp(nrT.z * vC.a, 0.05, 1.0); if (vL == 0 || vL == 1 || vL == 2 || vL == 3) roughnessFactor = mix(roughnessFactor, 0.82, 0.35); ${ground ? 'if (vL == 11 || vL == 12) roughnessFactor = 0.95; if (isW) roughnessFactor = 0.07;' : 'if (vL == 10) roughnessFactor = clamp(roughnessFactor * 0.85, 0.35, 1.0);'}`,
     normal: `{ vec2 nm = nrT.xy * 2.0 - 1.0; float fadeN = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition)) * 0.7; ${ground ? 'normal = bump(normal, -vViewPosition, vWp.xz * vec2(1.0, 1.0), nm, nK * fadeN * 1.1);' : 'normal = bump(normal, -vViewPosition, uvT, nm, 1.0 * fadeN);'} }`,
