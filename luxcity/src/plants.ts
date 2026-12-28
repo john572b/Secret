@@ -1,0 +1,71 @@
+// Arbres : modèles 3D près du joueur, vignettes orientées au loin ; objets instanciés du mobilier.
+import * as THREE from 'three';
+import { G, kitMaterial, register } from './shade.ts';
+import { BASE, getBin, loadTex, unplane } from './world.ts';
+
+const TINT = [[1.25, 1.12, 0.62], [1.45, 1.18, 0.60], [1.5, 1.1, 0.5], [1.2, 1.15, 0.7], [0.85, 1.0, 0.8]];
+const LEAF = `{ float bark = step(vBk, 0.5); if (bark > 0.5) { diffuseColor = vec4(vec3(0.105, 0.085, 0.066) * (0.6 + 0.8 * fbm(vec2(vWp.x + vWp.z, vWp.y * 0.35) * 9.0)), 1.0); } else { diffuseColor.rgb *= vTn; } vec4 gb = groundBake(vWp); bakedSun = mix(1.0, max(smoothstep(0.15, 0.85, gb.a), smoothstep(5.0, 14.0, vWp.y - vGy)), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); vLeaf = 1.0 - bark; }`;
+const SSS = '{ vec3 sv = normalize((viewMatrix * vec4(uSunV, 0.0)).xyz), vv = normalize(vViewPosition); float tr = pow(clamp(dot(-vv, sv) * 0.5 + 0.5, 0.0, 1.0), 3.0) * 0.55 + 0.10; totalEmissiveRadiance += vLeaf * diffuseColor.rgb * vec3(1.15, 1.25, 0.35) * uSunCol * tr * 0.16 * bakedSun * smoothstep(0.0, 9.0, vWp.y - vGy); }';
+interface Rec { ratio: number; cy: number; lod: { n: number; i: number; nb: number; p: number; nr: number; u: number; x: number }[] }
+export class Trees {
+  group = new THREE.Group(); lod: THREE.InstancedMesh[][] = []; shad: THREE.InstancedMesh[] = []; bill!: THREE.InstancedBufferGeometry; last = new THREE.Vector3(1e9, 0, 0); recs!: Rec[]; near = 30; mid = 85; private T!: Float32Array; private bI!: THREE.InstancedBufferAttribute; private bJ!: THREE.InstancedBufferAttribute;
+  async init(T: Float32Array): Promise<void> {
+    this.T = T; const [b, j, leaf, tc, tn] = await Promise.all([getBin(BASE + 'tree.bin'), fetch(BASE + 'tree.json').then((r) => r.json()), loadTex(BASE + 'leaf.webp', true), loadTex(BASE + 'treec.webp', true), loadTex(BASE + 'treen.webp')]); this.recs = j; leaf.anisotropy = 4;
+    const mat = register(new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72 }), 'leaf', {
+      vPars: 'attribute vec4 nl; attribute vec3 iT; varying float vBk; varying vec3 vTn; uniform float uTime;', vMain: 'vec3 objectNormal = nl.xyz; vec3 P0 = position; vBk = nl.w; vTn = iT; { vec3 o = instanceMatrix[3].xyz; float a = length(position.xz) * nl.w; P0.x += sin(uTime * 1.3 + o.x + position.y * 5.0) * 0.012 * a; P0.z += cos(uTime * 1.1 + o.z + position.x * 6.0) * 0.012 * a; }',
+      fPars: 'varying float vBk; varying vec3 vTn; float vLeaf = 0.0; uniform vec3 uSunV;', color: LEAF, normal: 'normal = normalize(vNormal);', emissive: SSS, rough: 'if (vLeaf < 0.5) roughnessFactor = 0.95;',
+    }, { uSunV: G.uSun });
+    const ghost = new THREE.MeshBasicMaterial({ map: leaf, alphaTest: 0.42, colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+    this.recs.forEach((r, s) => { this.lod.push(r.lod.map((l, k) => {
+      const g = new THREE.BufferGeometry(), u = new Float32Array(b, l.u, l.n * 2).slice(), n = new Int8Array(b, l.nr, l.n * 4); for (let i = 0; i < l.n; i++) { if (n[i * 4 + 3] > 60) { u[i * 2] = (s + 0.01 + 0.98 * Math.min(1, Math.max(0, u[i * 2]))) / 6; } else { u[i * 2] = 5.5 / 6; u[i * 2 + 1] = 0.5; } }
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b, l.p, l.n * 3), 3)); const na = new THREE.BufferAttribute(n, 4, true); g.setAttribute('nl', na); g.setAttribute('normal', na); g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(b, l.x, l.i), 1));
+      const cap = k ? 110 : 26, m = new THREE.InstancedMesh(g, mat, cap); g.setAttribute('iT', new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3)); m.count = 0; m.castShadow = k === 1; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); return m; })); const sh = new THREE.InstancedMesh(this.lod[s][1].geometry, ghost, 26); sh.count = 0; sh.castShadow = true; sh.frustumCulled = false; this.group.add(sh); this.shad.push(sh); });
+    // vignettes
+    const q = new THREE.InstancedBufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); q.setAttribute('normal', q.attributes.position); q.setIndex([0, 1, 2, 0, 2, 3]); const N = T.length / 7; this.bI = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); this.bJ = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); q.setAttribute('iA', this.bI); q.setAttribute('iB', this.bJ); this.bill = q; tc.anisotropy = 2;
+    const bm = register(new THREE.MeshStandardMaterial({ roughness: 0.85, alphaTest: 0 }), 'bill', {
+      vPars: 'attribute vec4 iA, iB; varying vec2 vU; varying vec3 vTn, vX, vY, vZ; varying float vRot; uniform vec3 uT[5];',
+      vMain: /* glsl */`vec3 c = iA.xyz; float h = iA.w, rd = iB.x, sp = iB.y, rot = iB.z; vec3 mid = c + vec3(0.0, h * 0.5, 0.0), V = cameraPosition - mid; float dl = length(V); vec3 f = V / dl; float up = step(0.42, f.y); vec3 fh = normalize(vec3(f.x, 0.0, f.z)); vec3 X = vec3(fh.z, 0.0, -fh.x), Y; float az = atan(fh.x, fh.z) - rot; float k = floor(az / 0.7853981634 + 0.5); k = mod(k, 8.0); vec3 P0;
+        vec2 uv = vec2(position.x * 0.5 + 0.5, position.y); if (up < 0.5) { Y = vec3(0.0, 1.0, 0.0); P0 = c + X * position.x * 1.15 * rd + Y * (position.y * 1.12 - 0.06) * h; } else { Y = normalize(cross(f, X)); float sv = (0.5 * h * 0.669 + rd * 0.743) / (0.3346 + 0.743); P0 = mid + X * position.x * 1.15 * rd + Y * (position.y * 2.0 - 1.0) * 1.15 * sv; P0 += f * rd * 0.3; }
+        vU = vec2((k + 0.004 + uv.x * 0.992) / 8.0, 1.0 - (sp * 2.0 + up + 1.0 - (0.004 + uv.y * 0.992)) / 10.0); vTn = uT[int(sp + 0.5)] * (0.72 + 0.56 * fract(iB.w * 7.3)); vTn *= mix(vec3(1.0), vec3(1.12, 1.0, 0.75), fract(iB.w * 31.1)); float cs = cos(rot), sn = sin(rot); vX = vec3(cs, 0.0, -sn); vY = vec3(0.0, 1.0, 0.0); vZ = vec3(sn, 0.0, cs); vec3 objectNormal = vec3(0.0, 1.0, 0.0); vRot = rot; vGy = c.y;`,
+      wp: '#include <project_vertex>\nvWp = transformed;',
+      fPars: 'varying vec2 vU; varying vec3 vTn, vX, vY, vZ; varying float vRot; uniform sampler2D tC, tNr; uniform vec3 uSunV; float vLeaf = 1.0; vec3 bn;',
+      color: `{ vec4 t = texture2D(tC, vU); float a = t.a; float w = fwidth(a); if (a < 0.40) discard; bn = texture2D(tNr, vU).xyz * 2.0 - 1.0; bn = normalize(vX * bn.x + vY * bn.y + vZ * bn.z); diffuseColor = vec4(t.rgb * vTn, 1.0); vec4 gb = groundBake(vWp); bakedSun = max(smoothstep(0.15, 0.85, gb.a), smoothstep(4.0, 12.0, vWp.y - vGy)) * (0.55 + 0.45 * smoothstep(-0.1, 0.7, bn.y)); bakedSun = mix(bakedSun, 1.0, 0.0); }`,
+      normal: 'normal = normalize((viewMatrix * vec4(bn, 0.0)).xyz);', emissive: SSS,
+    }, { tC: { value: tc }, tNr: { value: tn }, uT: { value: TINT.map((t) => new THREE.Vector3(...t)) }, uSunV: G.uSun });
+    const B = new THREE.Mesh(q, bm); B.frustumCulled = false; B.receiveShadow = false; this.group.add(B);
+  }
+  update(p: THREE.Vector3, force = false): void {
+    if (!force && this.last.distanceToSquared(p) < 9) return; this.last.copy(p); const T = this.T, N = T.length / 7, cnt = this.recs.map(() => [0, 0]); let o = 0; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < N; i++) {
+      const k = i * 7, x = T[k], z = -T[k + 1], y = T[k + 2], h = T[k + 3], r = T[k + 4], sp = T[k + 5], sd = T[k + 6], d = Math.hypot(x - p.x, z - p.z); let l = d < this.near ? 0 : d < this.mid ? 1 : 2; if (l < 2) { const m = this.lod[sp][l]; if (cnt[sp][l] >= m.instanceMatrix.count) l = l === 0 && cnt[sp][1] < this.lod[sp][1].instanceMatrix.count ? 1 : 2; }
+      if (l < 2) { const m = this.lod[sp][l], c = cnt[sp][l]++; q.setFromAxisAngle(Y, sd * 6.2831); M.compose(v.set(x, y - 0.15, z), q, s.set(r, h, r)); m.setMatrixAt(c, M); if (!l) this.shad[sp].setMatrixAt(c, M); const t = TINT[sp], g = 0.72 + 0.56 * ((sd * 7.3) % 1), w = (sd * 31.1) % 1, a = m.geometry.attributes.iT as THREE.InstancedBufferAttribute; a.setXYZ(c, t[0] * g * (1 + 0.12 * w), t[1] * g, t[2] * g * (1 - 0.25 * w)); }
+      else { this.bI.setXYZW(o, x, y - 0.1, z, h); this.bJ.setXYZW(o, r, sp, sd * 6.2831, sd); o++; }
+    }
+    this.bill.instanceCount = o; this.bI.needsUpdate = this.bJ.needsUpdate = true; this.shad.forEach((m, s) => { m.count = cnt[s][0]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }); this.lod.forEach((L, s) => L.forEach((m, l) => { m.count = cnt[s][l]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; (m.geometry.attributes.iT as THREE.InstancedBufferAttribute).needsUpdate = true; }));
+  }
+}
+
+export type Kits = Record<string, THREE.BufferGeometry> & { ctr?: never };
+export async function loadKits(): Promise<{ k: Record<string, THREE.BufferGeometry>; ctr: number[][] }> {
+  const [b, j] = await Promise.all([getBin(BASE + 'kit.bin'), fetch(BASE + 'kit.json').then((r) => r.json())]); const u8 = new Uint8Array(b), k: Record<string, THREE.BufferGeometry> = {};
+  for (const [n, r] of Object.entries(j) as [string, { n: number; i: number; v: number; x: number }][]) {
+    if (n === 'ctr') continue; const v = unplane(u8, r.v, r.n, 24), d = new Uint32Array(unplane(u8, r.x, r.i, 4).buffer), I = new Uint32Array(r.i); let a = 0; for (let i = 0; i < r.i; i++) { a += (d[i] >>> 1) ^ -(d[i] & 1); I[i] = a; } const f = new Float32Array(v.buffer), P = new Float32Array(r.n * 3), N = new Int8Array(r.n * 4), C = new Uint8Array(r.n * 4), M = new Uint8Array(r.n * 4); for (let i = 0; i < r.n; i++) { P.set(f.subarray(i * 6, i * 6 + 3), i * 3); N.set(new Int8Array(v.buffer, i * 24 + 12, 4), i * 4); C.set(v.subarray(i * 24 + 16, i * 24 + 20), i * 4); M.set(v.subarray(i * 24 + 20, i * 24 + 24), i * 4); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('kc', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('km', new THREE.BufferAttribute(M, 4, true)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); k[n] = g;
+  }
+  return { k, ctr: j.ctr };
+}
+export const PAINTS = ['#0b0c0e', '#e9eaea', '#8d9196', '#3b3f45', '#16283f', '#6e1015', '#c9ccce', '#1f3a34', '#5b5f63', '#d8d4c8', '#0f1b2d', '#7b4a1e'].map((c) => new THREE.Color(c));
+const CLOTH = ['#d9d2c0', '#1f5a4c', '#7d1f24', '#d9d2c0', '#2a3547'].map((c) => new THREE.Color(c));
+/** Mobilier : deux niveaux de détail par type, triés par distance. */
+export class Props {
+  group = new THREE.Group(); private last = new THREE.Vector3(1e9, 0, 0); private sets: { near?: THREE.InstancedMesh; far: THREE.InstancedMesh; ids: number[]; d: number; max: number; off: number }[] = []; mat = kitMaterial(true); matDull = kitMaterial(false); private P: Float32Array;
+  constructor(P: Float32Array, k: Record<string, THREE.BufferGeometry>) {
+    this.P = P; const D: Record<number, [string | null, string, number, number, number]> = { 0: [null, 'mast', 0, 700, 0], 1: ['lantern0', 'lantern1', 45, 420, 0], 2: [null, 'bench', 0, 220, 0], 3: [null, 'bollard', 0, 200, 0], 4: ['table0', 'table1', 40, 260, 0], 5: [null, 'parasol', 0, 500, 0], 6: [null, 'signal_r', 0, 420, 0], 7: [null, 'bin', 0, 200, 0], 8: ['parked0', 'parked1', 55, 600, 0] };
+    for (const [t, [n, f, d, mx]] of Object.entries(D)) { const ids: number[] = []; for (let i = 0; i < P.length; i += 7) if (P[i] === +t) ids.push(i); if (!ids.length) continue; const car = +t === 8, mk = (g: THREE.BufferGeometry, c: number) => { const h = g.clone(); h.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(c * 4), 4)); const m = new THREE.InstancedMesh(h, car ? this.mat : this.matDull, c); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); return m; }; this.sets.push({ near: n ? mk(k[n], Math.min(80, ids.length)) : undefined, far: mk(k[f], ids.length), ids, d, max: mx, off: 0 }); }
+  }
+  update(p: THREE.Vector3, force = false): void {
+    if (!force && this.last.distanceToSquared(p) < 16) return; this.last.copy(p); const P = this.P, M = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+    for (const S of this.sets) { let a = 0, b = 0; for (const i of S.ids) { const x = P[i + 1], z = -P[i + 2], d = Math.hypot(x - p.x, z - p.z); if (d > S.max) continue; const t = P[i], r = P[i + 6]; const near = S.near && d < S.d && a < S.near.instanceMatrix.count, m = near ? S.near! : S.far, c = near ? a++ : b++; q.setFromAxisAngle(Y, P[i + 4] + (t === 8 ? Math.PI / 2 * -1 : 0)); M.compose(v.set(x, P[i + 3], z), q, s.setScalar(P[i + 5])); m.setMatrixAt(c, M); const col = t === 8 ? PAINTS[(r * PAINTS.length) | 0] : CLOTH[(((Math.sin(Math.round(x / 40) * 12.9 + Math.round(z / 40) * 78.2) * 43758.5) % 1 + 1) % 1 * CLOTH.length) | 0]; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).setXYZW(c, col.r, col.g, col.b, 1); }
+      for (const [m, c] of [[S.near, a], [S.far, b]] as const) if (m) { m.count = c; m.visible = c > 0; m.instanceMatrix.needsUpdate = true; (m.geometry.attributes.iCol as THREE.InstancedBufferAttribute).needsUpdate = true; } }
+  }
+}

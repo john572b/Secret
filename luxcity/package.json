@@ -1,0 +1,28 @@
+{
+  "name": "luxembourg-drive-ville",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Conduite dans le centre de Luxembourg-Ville, dans le navigateur",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 5198",
+    "check": "tsc --noEmit -p .",
+    "test": "node --experimental-strip-types --no-warnings --test test/drive.test.ts test/assets.test.ts",
+    "trees": "node tools/trees.cjs"
+  },
+  "dependencies": {
+    "@dgreenheck/ez-tree": "^1.1.0",
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

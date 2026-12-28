@@ -1,0 +1,128 @@
+// Matières et lumière : texture en tableau, éclairage indirect précalculé, brume atmosphérique, cascades d'ombres.
+import * as THREE from 'three';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+
+export const G = {
+  tA: { value: null as THREE.Texture | null }, tN: { value: null as THREE.Texture | null }, tBake: { value: null as THREE.Texture | null }, uZone: { value: new THREE.Vector4() },
+  uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uTime: { value: 0 }, uFar: { value: 220 }, uFogA: { value: new THREE.Color(0.62, 0.72, 0.86) }, uFogB: { value: new THREE.Color(1.5, 1.05, 0.68) }, uFogD: { value: 0.00034 }, uWet: { value: 0 },
+};
+//               asph sett sett² trot gran ashl rust ramp old  plas slate gras for  cliff smal conc tile lawn rubl metal cop paint wat asph2
+export const SCALE = [4, 2, 1.6, 2, 2, 3.2, 3.2, 4, 4, 4, 2, 2, 2, 8, 2, 4, 3.2, 2, 3.2, 4, 3.2, 2, 8, 4];
+
+/** Remplace la brume linéaire par une perspective aérienne teintée par le soleil. */
+export function patchChunks(): void {
+  const C = THREE.ShaderChunk as Record<string, string>;
+  C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
+  C.fog_vertex = `#ifdef USE_FOG
+    vFogW = (inverse(viewMatrix) * vec4(mvPosition.xyz, 1.0)).xyz;
+  #endif`;
+  C.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vFogW; uniform vec3 fogColor; uniform float fogDensity; uniform vec3 uSun, uFogA, uFogB; uniform float uFogD;\n#endif';
+  C.fog_fragment = `#ifdef USE_FOG
+    { vec3 fv = vFogW - cameraPosition; float fd = length(fv); vec3 fr = fv / max(fd, 1e-3);
+      float h0 = cameraPosition.y + 42.0, k = 0.011, fy = fr.y; float dens = exp(-max(h0, 0.0) * k) * (abs(fy) < 1e-3 ? fd : (1.0 - exp(-fd * fy * k)) / (fy * k));
+      float f = 1.0 - exp(-uFogD * (dens * 1.9 + fd * 0.25)); float g = max(dot(fr, uSun), 0.0);
+      vec3 fc = mix(uFogA, uFogB, pow(g, 5.0) * 0.75) + uFogB * pow(g, 40.0) * 0.5; gl_FragColor.rgb = mix(gl_FragColor.rgb, fc, clamp(f, 0.0, 1.0)); }
+  #endif`;
+}
+
+const COMMON = /* glsl */`
+  uniform sampler2DArray tA, tN; uniform sampler2D tBake; uniform vec4 uZone; uniform vec3 uSunCol; uniform float uTime, uFar, uWet;
+  #define BAKED_SUN bakedSun
+  #define AMBK 1.45
+  float bakedSun = 1.0; vec3 bakedE = vec3(0.0); float specOcc = 1.0;
+  float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+  float fbm(vec2 p) { return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.27 + vnoise(p * 4.1 + 3.3) * 0.15; }
+  vec4 groundBake(vec3 w) { vec2 q = (w.xz * vec2(1.0, -1.0) - uZone.xy) / (uZone.zw - uZone.xy); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.7, 0.8, 1.0, 1.0); vec4 b = texture2D(tBake, q); return vec4(b.rgb * b.rgb * 4.0, b.a); }
+`;
+const NRM = /* glsl */`
+  vec3 bump(vec3 N, vec3 P, vec2 uv, vec2 m, float k) { vec3 q0 = dFdx(P), q1 = dFdy(P); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, N), b = cross(N, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float s = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (m.x * s * k) + B * (m.y * s * k) + N); }
+`;
+const LIGHTMAPS = /* glsl */`
+  #if defined( RE_IndirectDiffuse )
+    #ifdef BAKED
+      irradiance += bakedE * PI;
+    #else
+      { vec4 gb = groundBake(vWp); float up = clamp((vWp.y - vGy) / 22.0, 0.0, 1.0); float o = mix(clamp(dot(gb.rgb, vec3(0.3, 0.5, 0.2)) / 0.62, 0.05, 1.3), 1.0, up * up); vec3 nw = inverseTransformDirection(geometryNormal, viewMatrix);
+        irradiance += getIBLIrradiance(geometryNormal) * o * AMB * 1.35 + gb.rgb * PI * 0.35 * (0.5 - 0.5 * nw.y); specOcc = clamp(o, 0.0, 1.0); }
+    #endif
+  #endif
+  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+    { float so = clamp(specOcc, 0.0, 1.0); radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * mix(so * so, 1.0, 0.06);
+    #ifdef USE_CLEARCOAT
+      clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness) * mix(so, 1.0, 0.15);
+    #endif
+    }
+  #endif`;
+
+let csm: CSM | null = null; const mats = new Set<THREE.Material>();
+export function makeCSM(scene: THREE.Scene, cam: THREE.PerspectiveCamera, cascades: number, size: number, far: number, sun: THREE.Vector3): CSM {
+  if (csm) { csm.remove(); csm.dispose(); }
+  csm = new CSM({ camera: cam, parent: scene, cascades, maxFar: far, mode: 'practical', shadowMapSize: size, lightDirection: sun.clone().negate(), lightIntensity: 1, lightNear: 1, lightFar: 900, lightMargin: 260, shadowBias: -0.00016 } as never); csm.fade = true;
+  const L = THREE.ShaderChunk as Record<string, string>; const src = L.lights_fragment_begin;
+  if (!src.includes('BAKED_SUN')) L.lights_fragment_begin = '#ifndef BAKED_SUN\n#define BAKED_SUN 1.0\n#endif\n' + src.replace(/getDirectionalLightInfo\( directionalLight, directLight \);/g, 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= BAKED_SUN;');
+  for (const l of csm.lights) { l.shadow.normalBias = 0.05; l.shadow.radius = 1.1; }
+  G.uFar.value = far; for (const m of mats) { hook(m); m.needsUpdate = true; }
+  return csm;
+}
+type Hook = { vPars?: string; vMain?: string; vEnd?: string; fPars?: string; color?: string; normal?: string; rough?: string; emissive?: string; baked?: boolean; amb?: string; wp?: string };
+function hook(m: THREE.Material): void {
+  const h = m.userData.h as Hook; csm!.setupMaterial(m as THREE.MeshStandardMaterial); const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    prev.call(m, s, r); Object.assign(s.uniforms, G, m.userData.u ?? {});
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vGy;\n${h.vPars ?? ''}`).replace('#include <beginnormal_vertex>', h.vMain ? `${h.vMain}` : '#include <beginnormal_vertex>\nvec3 P0 = position; vGy = -1e3;').replace('#include <begin_vertex>', 'vec3 transformed = P0;').replace('#include <project_vertex>', h.wp ?? '#include <project_vertex>\n{ vec4 q = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n q = instanceMatrix * q; vGy = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;\n#else\n vGy = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;\n#endif\n vWp = (modelMatrix * q).xyz; }') ;
+    if (h.vEnd) s.vertexShader = s.vertexShader.replace(/}\s*$/, h.vEnd + '\n}');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vGy;\n#define AMB ${h.amb ?? '1.0'}\n${COMMON}${NRM}${h.fPars ?? ''}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${h.color ?? ''}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${h.rough ?? ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal ?? ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${h.emissive ?? ''}`).replace('#include <lights_fragment_maps>', LIGHTMAPS);
+  };
+  m.customProgramCacheKey = () => (m.userData.key as string) + csm!.cascades;
+}
+export function register<T extends THREE.Material>(m: T, key: string, h: Hook, u: object = {}): T { m.userData.h = h; m.userData.key = key; m.userData.u = u; m.defines = { ...m.defines, ...(h.baked ? { BAKED: 1 } : {}) }; mats.add(m); if (csm) hook(m); return m; }
+
+const SUNFAR = 'float fz = smoothstep(uFar * 0.72, uFar * 0.98, -vViewPosition.z * -1.0);';
+/** Matière du monde bâti et du sol. `ground` : projection plane, falaises en triplanaire. */
+export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: decal ? THREE.FrontSide : THREE.FrontSide });
+  if (decal) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; m.transparent = false; }
+  return register(m, `world${+ground}${+decal}`, {
+    baked: true,
+    vPars: 'attribute vec4 nl; attribute vec2 tuv; attribute vec4 col; attribute vec4 bk; varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw;',
+    vMain: 'vec3 objectNormal = nl.xyz; vec3 P0 = position; vGy = 0.0; vT = tuv / 256.0; vC = vec4(pow(col.rgb, vec3(2.2)), col.a * 1.992); vB = vec4(bk.rgb * bk.rgb * 4.0, bk.a); vL = int(floor(nl.w * 127.0 + 0.5)); vNw = nl.xyz;',
+    fPars: `varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw; const float SC[24] = float[24](${SCALE.map((v) => v.toFixed(2)).join(',')}); vec3 nrT = vec3(0.5, 0.5, 0.8); vec2 uvT; float nK = 1.0; float gCliff = 0.0; bool isW = false; bool isMetal = false;`,
+    color: /* glsl */`
+      { int l = vL; ${ground ? `vec2 uv = vWp.xz; vec3 an = abs(vNw); 
+          if ((l == 11 || l == 12 || l == 13 || l == 17 || l == 3) && vNw.y < 0.80) { gCliff = smoothstep(0.80, 0.62, vNw.y); }` : 'vec2 uv = vT;'}
+        float sc = SC[l]; uvT = uv / sc; vec3 a = texture(tA, vec3(uvT, float(l))).rgb; nrT = texture(tN, vec3(uvT, float(l))).rgb;
+        float dist = length(vViewPosition);
+        ${ground ? `// deux échelles : casse la répétition
+          vec2 u2 = mat2(0.8, 0.6, -0.6, 0.8) * uv / (sc * 5.3); vec3 b = texture(tA, vec3(u2, float(l))).rgb; float mac = fbm(uv * 0.045), mi = fbm(uv * 0.6); a *= mix(vec3(1.0), b / 0.4, l == 11 || l == 12 ? 0.55 : 0.3); a *= 0.78 + 0.5 * mac;
+          if (l == 0) { float p = smoothstep(0.52, 0.56, vnoise(floor(uv * 0.16) + 0.5 + 0.02 * mi)); a *= mix(1.0, 0.86, p); float crack = smoothstep(0.006, 0.0, abs(fbm(uv * 0.21 + 0.13 * mi) - 0.47)) * step(0.55, vnoise(uv * 0.07 + 4.0)); a *= 1.0 - 0.3 * crack; a *= 0.9 + 0.2 * mi; }
+          if (l == 11) a = mix(a, a * vec3(1.35, 1.12, 0.6), smoothstep(0.42, 0.75, mac));
+          if (l == 22) { isW = true; nK = 0.35; vec2 f = uv * 0.12 + vec2(uTime * 0.03, uTime * 0.017); nrT = (texture(tN, vec3(f, 22.0)).rgb + texture(tN, vec3(uv * 0.31 - uTime * 0.04, 22.0)).rgb) * 0.5; }
+          if (gCliff > 0.0) { vec2 cu = an.x > an.z ? vec2(vWp.z, vWp.y) : vec2(vWp.x, vWp.y); vec3 c = texture(tA, vec3(cu / 8.0, 13.0)).rgb * (0.6 + 0.8 * fbm(cu * 0.2)) * vec3(0.30, 0.235, 0.155) / vC.rgb; float moss = smoothstep(0.45, 0.7, fbm(cu * 0.13 + 3.0)); c = mix(c, a * vec3(0.7, 0.8, 0.5), moss * 0.7); a = mix(a, c, gCliff); nrT = mix(nrT, texture(tN, vec3(cu / 8.0, 13.0)).rgb, gCliff); }` : `
+          if (l == 5 || l == 6 || l == 9 || l == 14 || l == 15 || l == 16 || l == 7 || l == 18) { float st = fbm(vec2(vWp.x + vWp.z, 0.0) * 1.7 + vec2(0.0, vWp.y * 0.10)); float mac = fbm(vec2(vWp.x - vWp.z * 0.7, vWp.y) * 0.21); a *= 0.80 + 0.24 * st + 0.20 * mac; if (l == 9) a *= 0.94 + 0.12 * vnoise(vec2(vWp.x + vWp.z, vWp.y) * 0.9); }
+          if (l == 10) { float mac = fbm(uv * 0.35); a *= 0.75 + 0.55 * mac; float mo = smoothstep(0.56, 0.78, fbm(uv * 0.8 + 9.0)); a = mix(a, a * vec3(0.95, 1.1, 0.75), mo * 0.5); }
+          isMetal = l == 19;`}
+        if (l == 0 || l == 23) a *= vec3(0.70, 0.70, 0.72); diffuseColor.rgb = a * 2.5 * vC.rgb;
+        ${decal ? 'if (vL == 21) { float w = fbm(vWp.xz * 3.1) + 0.35 * vnoise(vWp.xz * 19.0); if (w < 0.30) discard; diffuseColor.rgb *= 0.75 + 0.35 * w; }' : ''}
+        ${ground ? 'vec4 gb = groundBake(vWp); bakedE = gb.rgb; float bs = gb.a;' : 'bakedE = vB.rgb; float bs = vB.a;'}
+        float cavity = mix(1.0, clamp(dot(a, vec3(0.33)) / 0.4, 0.0, 1.0), 0.35); bakedE *= cavity * AMBK;
+        specOcc = clamp(dot(bakedE, vec3(0.3, 0.5, 0.2)) / 0.62, 0.0, 1.0); bakedSun = mix(1.0, smoothstep(0.15, 0.85, bs), smoothstep(uFar * 0.72, uFar * 0.95, dist)); }`,
+    rough: `roughnessFactor = clamp(nrT.z * vC.a, 0.05, 1.0); if (vL == 0 || vL == 1 || vL == 2 || vL == 3) roughnessFactor = mix(roughnessFactor, 0.82, 0.35); ${ground ? 'if (vL == 11 || vL == 12) roughnessFactor = 0.95; if (isW) roughnessFactor = 0.07;' : 'if (vL == 10) roughnessFactor = clamp(roughnessFactor * 0.85, 0.35, 1.0);'}`,
+    normal: `{ vec2 nm = nrT.xy * 2.0 - 1.0; float fadeN = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition)) * 0.7; ${ground ? 'normal = bump(normal, -vViewPosition, vWp.xz * vec2(1.0, 1.0), nm, nK * fadeN * 1.1);' : 'normal = bump(normal, -vViewPosition, uvT, nm, 1.0 * fadeN);'} }`,
+    emissive: 'if (isMetal) { metalnessFactor = 0.75; } if (isW) { diffuseColor.rgb *= 0.6; }',
+  });
+}
+void SUNFAR;
+/** Objets instanciés ou mobiles : couleur par sommet, éclairage ambiant lu dans la carte du sol. */
+export function kitMaterial(paint = true): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: paint ? 1 : 0, clearcoatRoughness: 0.04 });
+  return register(m, `kit${+paint}`, {
+    vPars: 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
+    vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n',
+    fPars: 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
+    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk : 1.0); ${paint ? '' : ''}`,
+    normal: paint ? '#ifdef USE_CLEARCOAT\n#endif' : '',
+  }, { uPaint: { value: new THREE.Vector4(0.42, 0.018, 0.02, 1) }, uBrk: { value: 1 } });
+}
