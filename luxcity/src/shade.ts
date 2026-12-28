@@ -151,13 +151,26 @@ export const LIMBS = /* glsl */`
 #endif
 `;
 /** Objets instanciés ou mobiles : couleur par sommet, éclairage ambiant lu dans la carte du sol. */
-export function kitMaterial(paint = true): THREE.MeshPhysicalMaterial {
+const TRAMLIT = /* glsl */`
+  if (vKc.a < 0.1 && vTl.y > 1.0 && vTl.y < 2.62 && abs(vTl.z) > 1.0 && abs(vTl.x) < 21.2) {
+    float h = vTl.y, sd = vTl.z > 0.0 ? 0.0 : 61.0, x = vTl.x + sd; vec3 n = normalize(vec3(vTn.x, 0.0, vTn.z)), ax = normalize(cross(vec3(0.0, 1.0, 0.0), n)), V = normalize(vWp - cameraPosition); float dn = max(0.16, abs(dot(V, n)));
+    vec2 k = clamp(vec2(dot(V, ax) * sign(vTl.z), V.y) / dn, -3.0, 3.0);
+    vec2 q = vec2(x, h) + k * 2.4; float L = 0.42; vec3 T = vec3(1.0, 0.88, 0.70);                                          // paroi d'en face, plafond, plancher
+    if (q.y > 2.62) { vec2 c = vec2(x, h) + k * (2.62 - h) / max(0.02, k.y); float d = (2.62 - h) / max(0.02, k.y); L = 0.55 + 1.1 * smoothstep(0.16, 0.10, abs(d - 1.2)); } else if (q.y < 0.42) { L = 0.16; T = vec3(0.7, 0.72, 0.8); }
+    else if (q.y > 1.05 && abs(fract(q.x / 1.25) - 0.5) < 0.44) { L = 0.10 + 0.05 * smoothstep(1.0, 2.6, q.y); T = vec3(0.62, 0.74, 1.0); }
+    for (int j = 1; j >= 0; j--) { float dp = j == 1 ? 1.75 : 0.55; vec2 u = vec2(x, h) + k * dp; float w = 0.86, i = floor(u.x / w) + float(j) * 37.0 + sd, r = fract(sin(i * 91.7) * 4375.5), r2 = fract(sin(i * 47.3) * 2741.3), c = (fract(u.x / w) - 0.5) * w;
+      if (abs(c) < 0.23 && u.y < 1.36 - 0.6 * smoothstep(0.19, 0.24, abs(c))) { L = 0.17 + 0.05 * u.y; T = vec3(0.55, 0.62, 0.75); }
+      if (r > 0.50) { float up = r > 0.80 ? 0.42 : 0.0, cx = c - 0.09 * (r2 - 0.5), y = u.y - up; float hd = length(vec2(cx, (y - 1.50) * 0.82)), sh = 0.20 - 0.13 * smoothstep(1.16, 1.36, y); if (hd < 0.098) { L = 0.36; T = mix(vec3(0.85, 0.58, 0.42), vec3(0.42, 0.27, 0.19), step(0.6, r2)); if (y > 1.53 || r2 < 0.3 && abs(cx) > 0.06) { L = 0.10; T = vec3(0.9, 0.7, 0.5); } } else if (abs(cx) < sh && y < 1.38 && y > 0.3) { L = 0.05 + 0.16 * fract(r2 * 5.0); T = mix(vec3(0.75, 0.78, 0.9), vec3(r2, fract(r2 * 7.0), fract(r2 * 13.0)), 0.45); } } }
+    float frame = max(smoothstep(0.575, 0.6, abs(fract(x / 1.25) - 0.5) * 1.25), 0.0); totalEmissiveRadiance += T * L * (1.0 - frame) * mix(0.05, 1.05, uNight);
+  }`;
+/** `tram` : vitres éclairées de l'intérieur, dessinées d'après la position dans la rame (attribut `tl` : long, hauteur, côté). */
+export function kitMaterial(paint = true, tram = false): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: paint ? 1 : 0, clearcoatRoughness: 0.04 });
-  return register(m, `kit${+paint}`, {
-    vPars: 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
-    vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n' + LIMBS,
-    fPars: 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
-    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk * mix(1.0, 2.2, uNight) : mix(1.0, 1.6, uNight)); ${paint ? '' : ''}`,
+  return register(m, `kit${+paint}${+tram}`, {
+    vPars: (tram ? 'attribute vec3 tl; varying vec3 vTl, vTn;\n' : '') + 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
+    vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; ' + (tram ? 'vTl = tl; vTn = normal; ' : '') + 'vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n' + LIMBS,
+    fPars: (tram ? 'varying vec3 vTl, vTn;\n' : '') + 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
+    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk * mix(1.0, 2.2, uNight) : mix(1.0, 1.6, uNight)); ${tram ? TRAMLIT : ''}`,
     phys: paint ? '#ifdef USE_CLEARCOAT\n material.clearcoat *= max(step(0.5, vKm.z), 0.6 * smoothstep(0.42, 0.25, vKc.a));\n#endif' : '',
   }, { uPaint: { value: new THREE.Vector4(0.052, 0.056, 0.063, 1) }, uBrk: { value: 1 }, uCab: { value: 0 } });
 }
