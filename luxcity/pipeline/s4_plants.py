@@ -74,15 +74,8 @@ for q in axes:
         if r.random() < .42: continue
         a, b = np.array(l.interpolate(s - 1).coords[0]), np.array(l.interpolate(s + 1).coords[0]); d = (b - a) / 2; m = np.array([d[1], -d[0]]); z = a + d + m * (q['w'] / 2 + .25); 
         if FB.distance(Point(z)) > 1.4 and put(CAR, *z, math.atan2(d[1], d[0]), gap=5.2): O[-1][3] = float(hf(*z)) + .06; nc += 1
-for _, o, i, t in A:
-    if t.get('amenity') == 'parking' and t.get('parking') in (None, 'surface', 'street_side', 'lane'):
-        g = Polygon(o).buffer(-1.2)
-        if g.is_empty or not g.within(ZP): continue
-        R4 = np.asarray(g.minimum_rotated_rectangle.exterior.coords)[:4]; a, b = R4[1] - R4[0], R4[3] - R4[0]; a, b = (a, b) if np.hypot(*a) > np.hypot(*b) else (b, a); la, lb = np.hypot(*a), np.hypot(*b); a, b = a / la, b / lb
-        for y in (np.arange(2.4, lb, 11) if lb > 4 else [lb / 2]):
-            for x in np.arange(1.4, la, 2.7):
-                z = R4[0] + a * x + b * y
-                if r.random() < .6 and g.contains(Point(z)) and put(CAR, *z, math.atan2(b[1], b[0]) + math.pi * (r.random() < .5), gap=2.4): nc += 1
+for c, u, w, l in pickle.load(open(D + 'bays.pkl', 'rb')):                                     # parkings : une voiture au milieu de sa place, six fois sur dix
+    if r.random() < .6 and FB.distance(Point(c)) > 1. and put(CAR, *c, math.atan2(u[1], u[0]) + math.pi * (r.random() < .3), gap=2.2): O[-1][3] = float(hf(*c)) + .02; nc += 1
 # --- équipements relevés dans OSM, panneaux d'après les règles de circulation, fleurs
 FLW, FLG, BASK, S_NO, S_30, S_P, S_X, S_Y, S_G, SHEL, BIKE, POST, METER, CAB, BOARD, CHG, STAT, MAN = 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26
 def road_at(p, lim=14):

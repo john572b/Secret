@@ -6,6 +6,8 @@
 | [Bâtiments 3D 2023, LOD 2.2](https://data.public.lu/fr/datasets/67dd2fd17073ed264f969e90/) | ACT | CC0 | Volumes et toits |
 | [Orthophoto été 2025](https://data.public.lu/fr/datasets/6916d2c86f2178271f22905d/) | ACT | CC0 | Verdure, lointain |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Contributeurs OpenStreetMap | **ODbL 1.0** | Rues, tram, places, murs, commerces |
+| [LIS-L Land Cover 2024](https://data.public.lu/fr/datasets/lis-l-land-cover-2018-2021-2024/) | Ministère de l'Environnement, Ministère du Logement ; space4environment | CC0 | Nature des sols : pelouses, champs, arbres, surfaces construites |
+| [Horaires du tram T1](https://www.mobiliteit.lu/en/lines-and-maps/all-lines/line-details/tram-t1-luxtram/) et [Luxtram](https://www.luxtram.lu/fr/horaires-et-frequences/) | Mobilitéit, Luxtram | Consultation | Intervalles entre deux rames et terminus partiels |
 | [Poly Haven](https://polyhaven.com/license) | Auteurs de Poly Haven | CC0 | 24 matières, ciels `kloppenheim_06_puresky` (soir) et `kloppenheim_07_puresky` (nuit), réverbère, tables, banc, jardinière |
 | [ez-tree](https://github.com/dgreenheck/ez-tree) | Daniel Greenheck | MIT | Modèles d'arbres et feuillages |
 

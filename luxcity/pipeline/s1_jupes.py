@@ -3,7 +3,7 @@ from common import *
 F_ = D + 'ground.npz'; gr = pickle.load(open(D + 'ground.pkl', 'rb')); g = dict(np.load(F_)); assert 'jupes' not in g, 'déjà fait'
 hf = Height(np.load(D + 'H.npy').astype('f8')); cl = {}
 for n, p in gr['cls']: cl.setdefault(n, []).append(p)
-un = lambda ks: shapely.union_all([p for k in ks for p in cl.get(k, [])] or [shapely.Point(0, 0).buffer(.01)]); HI, MI, GM, LO = un(('kerb', 'pave', 'plaza')), un(('grass',)), un(('gm', 'path', 'terre')), un(('wood', 'rock', 'ballast', 'tgrass', 'tram')); UP = shapely.union_all([HI, MI, GM]); [shapely.prepare(x) for x in (HI, MI, GM, LO)]
+un = lambda ks: shapely.union_all([p for k in ks for p in cl.get(k, [])] or [shapely.Point(0, 0).buffer(.01)]); HI, MI, GM, LO = un(('kerb', 'pave', 'plaza', 'cour')), un(('grass',)), un(('gm', 'path', 'champ')), un(('wood', 'rock', 'ballast', 'tgrass', 'tram')); UP = shapely.union_all([HI, MI, GM]); [shapely.prepare(x) for x in (HI, MI, GM, LO)]
 G = Geo(); n = 0; T = lambda h: srgb(h)
 for p in shapely.get_parts(shapely.segmentize(UP, 2.0)):
     if p.geom_type != 'Polygon': continue

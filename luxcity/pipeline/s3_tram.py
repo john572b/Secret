@@ -15,7 +15,7 @@ def grid(pg, g=3.0):
             if len(t): yield v, t
 def build(E):
     G, K, COL, LAMP, hf, gr, W, ribbon, A = (E[k] for k in 'G K COL LAMP hf gr W ribbon A'.split()); Z = ZP; shapely.prepare(Z); inz = lambda p: Z.contains(Point(p)); O2 = np.array([OX, OY]); decks, signs = [], []; Road = gr['Road']; PTS = gr.get('ponts', [])
-    railg = unary_union([LineString(p) for i, p, t, _ in W if t.get('railway') == 'rail' and len(p) > 1 and t.get('tunnel', 'no') == 'no'] or [Point(0, 0)]); tramg = unary_union([LineString(q['p']) for q in LINE]); tl = shapely.affinity.translate(tramg, OX, OY)
+    railg = unary_union([LineString(p) for i, p, t, _ in W if t.get('railway') == 'rail' and len(p) > 1 and t.get('tunnel', 'no') == 'no'] or [Point(0, 0)]); GAR = [LineString(np.array(p, 'f8') - (OX, OY)) for i, p, t, _ in W if i in (502041665, 502041671, 477752281, 477752282, 1421344913, 1421344916)]; tramg = unary_union([LineString(q['p']) for q in LINE] + GAR); tl = shapely.affinity.translate(tramg, OX, OY)
     def surf(pg, z, layer, tint, dz=0., up=1, g=3.0):
         for v, t in grid(pg.intersection(Z), g): G.add(np.c_[v - O2, z(v[:, 0], v[:, 1]) + dz], [0, 0, up], v - np.floor(v[0] / 16) * 16, layer, tint, t)
     def wall(p, q, z, lo, hi, n, layer, tint):
@@ -104,7 +104,8 @@ def build(E):
     # ------------------------------------------------ quais
     zbr = lambda p: next((b for b in PTS if b.P.contains(Point(p))), None)
     def zat(p): b = zbr(p); return float(np.ravel(b.z(*p))[0]) if b else float(hf(*p))
-    pl = [Polygon(o).buffer(0) for i, o, _, t in A if t.get('railway') == 'platform' and t.get('tram') == 'yes' and len(o) > 3]; SA = [np.array(LineString(LINE[k]['p']).interpolate(s).coords[0]) + O2 for k in (0, 1) for s, _ in LINE[k]['stops']]; SN = [n for k in (0, 1) for _, n in LINE[k]['stops']]; quais = []; npl = 0
+    pl = [Polygon(o).buffer(0) for i, o, _, t in A if t.get('railway') == 'platform' and t.get('tram') == 'yes' and len(o) > 3]; SA = [np.array(LineString(LINE[k]['p']).interpolate(s).coords[0]) + O2 for k in (0, 1) for s, _ in LINE[k]['stops']]; SN = [n for k in (0, 1) for _, n in LINE[k]['stops']]
+    SA += [np.array((80696., 77990.)), np.array((80712., 78003.)), np.array((77852., 72861.)), np.array((77873., 72867.))]; SN += ['Luxexpo', 'Luxexpo', 'Lycée Bouneweg', 'Lycée Bouneweg']     # quais des voies de garage; quais = []; npl = 0
     for pg in pl:
         q = pg.difference(tl.buffer(1.42)).difference(Road); q = max(shapely.get_parts(q), key=lambda g: g.area, default=q); c0 = np.array(pg.centroid.coords[0]); k = int(np.argmin([math.dist(c0, a) for a in SA]))
         if q.is_empty or q.area < 25 or math.dist(c0, SA[k]) > 90 or not q.intersects(Z): continue
@@ -131,7 +132,7 @@ def build(E):
     def bar(a, b, r=.03, tint=WIRE):
         a, b = np.array(a, 'f8'), np.array(b, 'f8'); u = b - a; m = np.linalg.norm(u); u /= max(m, 1e-9); s = np.cross(u, [0, 0, 1]); s = s / max(np.linalg.norm(s), 1e-9) * r; w = np.cross(s, u); w = w / np.linalg.norm(w) * r
         for x, y in ((s, w), (w, s)): G.add([a - x, b - x, b + x, a + x], y / r, [(0, 0), (m, 0), (m, r * 2), (0, r * 2)], L['metal'], tint, [0, 1, 2, 0, 2, 3], .6); G.add([a - x, b - x, b + x, a + x], -y / r, [(0, 0), (m, 0), (m, r * 2), (0, r * 2)], L['metal'], tint, [0, 2, 1, 0, 3, 2], .6)
-    for g in ls:
+    for g in ls + [shapely.affinity.translate(q, OX, OY) for q in GAR]:
         s = np.arange(0, g.length, 7.5); c = np.array([g.interpolate(x).coords[0] for x in s]); ok = shapely.contains_xy(el, *c.T); md = (c[1:] + c[:-1]) / 2; own = shapely.contains_xy(Z, *md.T)
         for i in np.nonzero(ok[1:] & ok[:-1] & own)[0]:
             za, zb = zat(c[i]), zat(c[i + 1])
@@ -150,6 +151,19 @@ def build(E):
             for k in ([p, q] if 3.05 < w < 9 else [p]):
                 e = k - mid; m = max(np.hypot(*e), .1); e = e / m; far = mid + e * (m + .25); bar([*(mid - O2), z_ + 6.75], [*(far - O2), z_ + 6.28], .028); bar([*(mid - O2), z_ + 5.75], [*(far - O2), z_ + 6.25], .028); bar([*(mid + e * m * .45 - O2), z_ + 5.95], [*(far - O2), z_ + 5.47], .018)
             break
+    for g in GAR:                                                                              # voies de garage : mâts du côté extérieur, heurtoir au bout
+        g = shapely.affinity.translate(g, OX, OY)
+        for s in np.arange(9, g.length, 30.):
+            p = np.array(g.interpolate(s).coords[0]); t_ = np.array(g.interpolate(min(s + 1, g.length)).coords[0]) - np.array(g.interpolate(max(s - 1, 0)).coords[0]); t_ /= max(np.hypot(*t_), 1e-9)
+            for sg in (1, -1):
+                mid = p + np.array([t_[1], -t_[0]]) * 2.3 * sg
+                if RB.contains(Point(mid)) or QU.buffer(.4).contains(Point(mid)) or tl.distance(Point(mid)) < 1.9 or not inz(mid): continue
+                z_ = zat(mid); G.lathe([*(mid - O2), z_ - .3], [(.13, 0), (.13, .5), (.1, .52), (.075, 7.1)], L['metal'], STEEL * .6, 10); np_ += 1; COL.append([*(mid - t_ * .15 - O2), *(mid + t_ * .15 - O2)]); bar([*(mid - O2), z_ + 6.75], [*(p - O2), z_ + 6.28], .028); bar([*(mid - O2), z_ + 5.75], [*(p - O2), z_ + 5.47], .022); break
+    for x, y in ((77884.7, 72823.6), (77864.2, 72817.8), (80720.6, 78003.4), (80714.5, 78011.4)):
+        if not inz((x, y)): continue
+        g = min((shapely.affinity.translate(q, OX, OY) for q in GAR), key=lambda q: q.distance(Point(x, y))); s = g.project(Point(x, y)); e = np.array(g.interpolate(s).coords[0]); u = e - np.array(g.interpolate(s - 2 if s > g.length / 2 else s + 2).coords[0]); u /= np.hypot(*u); v = np.array([-u[1], u[0]]); z_ = zat(e); U3, V3 = np.array([*u, 0]), np.array([*v, 0]); o = np.array([*(e + u * .6 - O2), z_])
+        for sd in (-1, 1): G.box(o + V3 * sd * .72, U3 * .12, V3 * .09, [0, 0, 1.0], L['metal'], STEEL * .7, .6)
+        G.box(o - U3 * .14 + [0, 0, .72], U3 * .1, V3 * 1.15, [0, 0, .34], L['paint'], srgb('#c4281f'), .5); [G.box(o - U3 * .26 + V3 * x_ + [0, 0, .74], U3 * .02, V3 * .14, [0, 0, .3], L['paint'], srgb('#e8e6e0'), .5) for x_ in (-.8, 0, .8)]
     # ------------------------------------------------ têtes de tunnel : fond noir et cadre de béton
     nt = 0; TW = [(np.array(p), t) for i, p, t, _ in W if t.get('tunnel', 'no') not in ('no', 'building_passage') and len(p) > 1 and (t.get('railway') in ('tram', 'rail') or t.get('highway') in ('motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'service'))]; tn = [tuple(np.round(c, 1)) for p, _ in TW for c in (p[0], p[-1])]
     for p, t in TW:

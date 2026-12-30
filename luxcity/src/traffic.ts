@@ -53,50 +53,6 @@ export class Traffic {
 }
 /** Un point de la rame ou de la voie : est, nord, altitude. */
 export type P3 = [number, number, number];
-interface Way { p: Float64Array; S: Float64Array; V: Float32Array; L: number; stops: [number, string][] }
-export interface Rame { /** Sens : 0 aéroport → stade, 1 retour. */ k: number; s: number; v: number; wait: number; next: number; pts: P3[]; mesh: number; served: number }
-/** Joints entre les sept caisses, en mètres depuis le milieu. */
-const SEC = [-22.9, -16.1, -9.35, -2.6, 3.15, 9.85, 16.2, 22.9], VMAX = 13.9, BRAKE = 0.95, POOL = 7;
-/** Ligne de tram : toutes les rames circulent en boucle, aéroport → stade → aéroport, et desservent chaque arrêt. */
-export class Trams {
-  group = new THREE.Group(); ways: Way[]; cars: Rame[] = []; pts: P3[] = []; private meshes: { m: THREE.Mesh; t: Rame | null }[] = []; private P0: Float32Array; private N0: Int8Array; private sec: Uint8Array;
-  constructor(line: { p: number[]; stops: [number, string][] }[], g0: THREE.BufferGeometry, mat: THREE.Material, n = 22) {
-    this.ways = line.map((l) => {
-      const p = Float64Array.from(l.p), m = p.length / 3, S = new Float64Array(m), V = new Float32Array(m).fill(VMAX); for (let i = 1; i < m; i++) S[i] = S[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]);
-      for (let i = 0; i < m; i++) { let a = i, b = i; while (a > 0 && S[i] - S[a] < 9) a--; while (b < m - 1 && S[b] - S[i] < 9) b++; if (a === i || b === i) continue; let h = Math.atan2(p[b * 3] - p[i * 3], p[b * 3 + 1] - p[i * 3 + 1]) - Math.atan2(p[i * 3] - p[a * 3], p[i * 3 + 1] - p[a * 3 + 1]); h -= Math.round(h / 6.283185) * 6.283185; V[i] = Math.max(4, Math.min(VMAX, Math.sqrt(0.9 / Math.max(1e-4, Math.abs(h) / ((S[b] - S[a]) / 2))))); }
-      const W = V.slice(); for (let i = 0; i < m; i++) for (let j = i; j >= 0 && S[i] - S[j] < 24; j--) W[i] = Math.min(W[i], V[j]); for (let i = m - 2; i >= 0; i--) W[i] = Math.min(W[i], Math.sqrt(W[i + 1] ** 2 + 2 * BRAKE * 0.8 * (S[i + 1] - S[i])));
-      return { p, S, V: W, L: S[m - 1], stops: l.stops };
-    });
-    const T = this.ways[0].L + this.ways[1].L - 100; for (let i = 0; i < n; i++) { let g = 25 + (i + 0.35) * T / n, k = 0; if (g > this.ways[0].L - 25) { g -= this.ways[0].L - 50; k = 1; } const w = this.ways[k]; this.cars.push({ k, s: g, v: 8, wait: 0, next: w.stops.findIndex((q) => q[0] > g + 1), pts: [], mesh: -1, served: 0 }); }
-    this.P0 = new Float32Array(g0.attributes.position.array); this.N0 = new Int8Array(g0.attributes.normal.array); this.sec = new Uint8Array(this.P0.length / 3); for (let i = 0; i < this.sec.length; i++) { const x = this.P0[i * 3]; let k = 0; while (k < 6 && x > SEC[k + 1]) k++; this.sec[i] = k; } const tl = new Float32Array(this.P0.length); for (let i = 0; i < tl.length; i += 3) { tl[i] = this.P0[i]; tl[i + 1] = this.P0[i + 1]; tl[i + 2] = this.P0[i + 2]; } g0 = g0.clone(); g0.setAttribute('tl', new THREE.BufferAttribute(tl, 3));
-    for (let i = 0; i < POOL; i++) { const m = new THREE.Mesh(g0.clone(), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; this.group.add(m); this.meshes.push({ m, t: null }); }
-  }
-  private idx(w: Way, s: number): number { let a = 0, b = w.S.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (w.S[m] <= s) a = m; else b = m; } return a; }
-  at(k: number, s: number): P3 { const w = this.ways[k]; s = Math.max(0, Math.min(w.L, s)); const a = this.idx(w, s), t = (s - w.S[a]) / (w.S[a + 1] - w.S[a] || 1), p = w.p, i = a * 3; return [p[i] + (p[i + 3] - p[i]) * t, p[i + 1] + (p[i + 4] - p[i + 1]) * t, p[i + 2] + (p[i + 5] - p[i + 2]) * t]; }
-  /** Position sur la boucle entière. */
-  loop(t: Rame): number { return (t.k ? this.ways[0].L - 50 : 0) + t.s; }
-  /** `me` : la voiture du joueur (est, nord, altitude), devant laquelle la rame s'arrête ; `eye` : le point de vue. */
-  update(dt: number, me: P3 | null, eye: P2): void {
-    const T = this.ways[0].L + this.ways[1].L - 100, order = this.cars.map((t) => ({ t, g: this.loop(t) })).sort((a, b) => a.g - b.g); this.pts = [];
-    order.forEach(({ t, g }, i) => {
-      const w = this.ways[t.k], front = order[(i + 1) % order.length]; let gap = front.g - g; if (order.length < 2) gap = T; else if (gap <= 0) gap += T; let want = w.V[this.idx(w, t.s)]; const slow = (d: number) => { want = Math.min(want, d <= 0 ? 0 : Math.sqrt(1.5 * d)); };
-      if (t.wait > 0) { t.wait -= dt; want = 0; } else { const q = w.stops[t.next]; if (q) { const d = q[0] - t.s; if (d < 0.6 && t.v < 1.2) { t.wait = t.next === w.stops.length - 1 ? 24 : 14; t.next++; t.served++; want = 0; } else want = Math.min(want, Math.sqrt(1.5 * Math.max(0, d)) + 0.25); } }
-      slow(gap - 60); const last = w.L - 25 - t.s; if (last > 200 && last < 420 && gap < last + 190) slow(last - 215);              // signal : la rame suivante attend que le terminus soit libre
-      if (me && Math.hypot(me[0] - eye[0], me[1] - eye[1]) < 1e5) { const p = this.at(t.k, t.s); if (Math.hypot(p[0] - me[0], p[1] - me[1]) < 140) for (let d = 23; d < 28 + t.v * t.v * 0.55; d += 2) { const n = this.at(t.k, t.s + d); if (Math.hypot(n[0] - me[0], n[1] - me[1]) < 2.9 && Math.abs(n[2] - me[2]) < 3.5) { slow(d - 27); if (d < 30) want = 0; break; } } }
-      t.v = Math.max(0, t.v + Math.max(-(want === 0 ? 2.4 : 1.6) * dt, Math.min(0.85 * dt, want - t.v))); t.s += t.v * dt;
-      if (t.next >= w.stops.length && t.wait <= 0) { t.k ^= 1; t.s = this.ways[t.k].stops[0][0]; t.next = 1; t.v = 0; }                                  // demi-tour : le poste de conduite change de bout
-      const m = this.at(t.k, t.s); if (Math.hypot(m[0] - eye[0], m[1] - eye[1]) < 720) { t.pts = this.joints(t); this.pts.push(...t.pts); if (t.mesh < 0) { const f = this.meshes.findIndex((x) => !x.t); if (f >= 0) { t.mesh = f; this.meshes[f].t = t; } } if (t.mesh >= 0) this.pose(t); } else { t.pts = []; if (t.mesh >= 0) { const q = this.meshes[t.mesh]; q.t = null; q.m.visible = false; t.mesh = -1; } }
-    });
-  }
-  private joints(t: Rame): P3[] { const f = t.k ? -1 : 1; return SEC.map((x) => this.at(t.k, t.s + f * x)); }
-  /** Chaque caisse est posée entre deux points de la voie. */
-  private pose(t: Rame): void {
-    const g = this.meshes[t.mesh].m; g.visible = true; const J = t.pts.map((p) => [p[0], -p[1], p[2]]), P = g.geometry.attributes.position.array as Float32Array, N = g.geometry.attributes.normal.array as Int8Array;
-    const F = J.slice(0, 7).map((a, k) => { const b = J[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], dy = b[2] - a[2], l = Math.hypot(dx, dz, dy) || 1; return [a[0], a[2], a[1], dx / l, dy / l, dz / l, SEC[k]]; });
-    for (let i = 0; i < this.sec.length; i++) { const f = F[this.sec[i]], x = this.P0[i * 3] - f[6], y = this.P0[i * 3 + 1], z = this.P0[i * 3 + 2], h = Math.hypot(f[3], f[5]), rx = -f[5] / h, rz = f[3] / h; P[i * 3] = f[0] + f[3] * x + rx * z; P[i * 3 + 1] = f[1] + f[4] * x + y; P[i * 3 + 2] = f[2] + f[5] * x + rz * z; const a = this.N0[i * 4], b = this.N0[i * 4 + 1], c = this.N0[i * 4 + 2]; N[i * 4] = f[3] / h * a + rx * c; N[i * 4 + 1] = b; N[i * 4 + 2] = f[5] / h * a + rz * c; }
-    g.geometry.attributes.position.needsUpdate = true; g.geometry.attributes.normal.needsUpdate = true;
-  }
-}
 /** Panneaux au nom des arrêts, lisibles des deux côtés. */
 export function stopSigns(S: [number, number, number, number, string][]): THREE.Mesh {
   const N = [...new Set(S.map((s) => s[4]))], W = 512, H = 104, C = 2, R = Math.max(1, Math.ceil(N.length / C)), c = document.createElement('canvas'); c.width = W * C; c.height = H * R; const x = c.getContext('2d')!;
