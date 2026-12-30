@@ -1,12 +1,12 @@
 """Monuments modélisés à la main d'après photos et plans d'architectes : points (LUREF) posés sur les bâtiments officiels qu'ils remplacent.
 s2_buildings.py saute ces bâtiments ; s2_icones.py les reconstruit."""
 ICONES = dict(
-    stade=dict(stade=[(76085, 71322), (76016, 71390)], pr=[(75862, 71418)], drosbach=[(75849, 71640), (75892, 71587)], chateau=[(76497, 71522)]),
+    stade=dict(stade=[(76085, 71322), (76016, 71390)], pr=[(75862, 71418)], drosbach=[(75849, 71640), (75892, 71587)]),
     kirch1=dict(parlement=[(78567, 76289), (78513, 76387), (78562, 76410)], cour=[(78234, 76368)], porte=[(78214, 76049), (78216, 76148)], philharmonie=[(78150, 75978)], coque=[(78827, 76530), (78920, 76570)]),
     glacis=dict(mudam=[(77979, 75812)]),
     t03=dict(thungen=[(77931, 75767)]),
     kirch2=dict(bnl=[(79789, 77243)]),
-    t06=dict(cloche=[(76892, 72017)]),
+    t00=dict(chateau=[(76497, 71522)], cloche=[(76892, 72017)]),
 )
 def indices(foot, pts):
     """Numéros des emprises qui contiennent ces points (à 1 m près)."""
