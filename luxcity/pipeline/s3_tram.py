@@ -105,7 +105,7 @@ def build(E):
     zbr = lambda p: next((b for b in PTS if b.P.contains(Point(p))), None)
     def zat(p): b = zbr(p); return float(np.ravel(b.z(*p))[0]) if b else float(hf(*p))
     pl = [Polygon(o).buffer(0) for i, o, _, t in A if t.get('railway') == 'platform' and t.get('tram') == 'yes' and len(o) > 3]; SA = [np.array(LineString(LINE[k]['p']).interpolate(s).coords[0]) + O2 for k in (0, 1) for s, _ in LINE[k]['stops']]; SN = [n for k in (0, 1) for _, n in LINE[k]['stops']]
-    SA += [np.array((80696., 77990.)), np.array((80712., 78003.)), np.array((77852., 72861.)), np.array((77873., 72867.))]; SN += ['Luxexpo', 'Luxexpo', 'Lycée Bouneweg', 'Lycée Bouneweg']     # quais des voies de garage; quais = []; npl = 0
+    SA += [np.array((80696., 77990.)), np.array((80712., 78003.)), np.array((77852., 72861.)), np.array((77873., 72867.))]; SN += ['Luxexpo', 'Luxexpo', 'Lycée Bouneweg', 'Lycée Bouneweg']; quais = []; npl = 0                        # avec les quais des voies de garage
     for pg in pl:
         q = pg.difference(tl.buffer(1.42)).difference(Road); q = max(shapely.get_parts(q), key=lambda g: g.area, default=q); c0 = np.array(pg.centroid.coords[0]); k = int(np.argmin([math.dist(c0, a) for a in SA]))
         if q.is_empty or q.area < 25 or math.dist(c0, SA[k]) > 90 or not q.intersects(Z): continue
