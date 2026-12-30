@@ -137,7 +137,7 @@ def meier(G, hf, geom, foot, **k):
     moderne(G, hf, volume(geom[0]), foot, 'rideau', 3.7, 4.2, 1.85, '#f4f4f1', all_='#f6f6f4', allh=1.15, cadre='#e9ebeb', lame=(3.7, .5, .7, '#f6f6f4'), acro='#f6f6f4', toit='#d5d5d1', nu=.5, zones=[(lambda w: lg(w) > 30, dict(mode='trame', mur='#b9bcbc', layer='tiles', fen_=(1.5, 1.6, 1.1), lame=None))])
 def lblux(G, hf, geom, foot, **k):
     """Ancienne LBLux (W. Kücker, 1990) : brique sombre, porche à arc d'acier vert."""
-    moderne(G, hf, volume(geom[0]), foot, 'trame', 3.5, 4.4, 2.4, '#6f4236', 'tiles', fen_=(1.4, 1.9, .9), cadre='#2f5a4a', acro='#5d372d', toit='#7d7a74')
+    moderne(G, hf, volume(geom[0]), foot, 'trame', 3.5, 4.4, 2.4, '#5b4038', 'tiles', fen_=(1.4, 1.9, .9), cadre='#2f5a4a', acro='#4d352e', toit='#7d7a74')
 def unicredit(G, hf, geom, foot, **k):
     """UniCredit (Atelier 5, 1995) : proue blanche et trame de verre."""
     moderne(G, hf, volume(geom[0]), foot, 'rideau', 3.6, 4.2, 1.8, '#f0f1ef', all_='#f2f3f1', allh=.95, cadre='#5b6b74', lame=(5.4, .3, .4, '#f2f3f1'), acro='#f2f3f1')
