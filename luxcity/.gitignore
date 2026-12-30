@@ -2,3 +2,4 @@ node_modules/
 dist/
 __pycache__/
 public/apercu*/
+public/ap*/

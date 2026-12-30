@@ -66,7 +66,10 @@ def ligne(S):
 def nav(S):
     """Voies de garage des rames courtes, en trois dimensions : altitude de la voie principale là où elles la suivent, sinon du sol."""
     from circuit import navettes, GARAGE; T = pickle.load(open(D0 + 'tramz.pkl', 'rb')); LN = [LineString(t['P']) for t in T]; own = {tuple(c): k for k in S for c in S[k]['cells']}; hf = {}; R = []
-    def sol(e, n): k = own[int((e - GX0) // 100), int((n - GY0) // 100)]; b = S[k]['box']; H = S[k]['H']; u, v = (e - b[0]) / STEP, (n - b[1]) / STEP; i, j = int(u), int(v); u -= i; v -= j; return float((H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v)
+    def sol(e, n):
+        k = own.get((int((e - GX0) // 100), int((n - GY0) // 100)))
+        if k is None: assert "APERCU" in os.environ; return 0.           # aperçu partiel : quartier absent
+        b = S[k]['box']; H = S[k]['H']; u, v = (e - b[0]) / STEP, (n - b[1]) / STEP; i, j = int(u), int(v); u -= i; v -= j; return float((H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v)
     for o in navettes([t['P'] - (OX, OY) for t in T]):
         for nm in ('start', 'end'):
             for q in o[nm]:

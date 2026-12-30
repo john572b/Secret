@@ -132,6 +132,10 @@ svc = unary_union([r['g'].buffer(r['w'] / 2 + 7) for r in R if r['h'] == 'servic
 trot = unary_union([r['g'].buffer(r['w'] / 2 + 3.) for r in R if r['h'] != 'service'] + [t.buffer(5) for t in tram] or [Point(0, 0).buffer(.01)])
 cour = unary_union([svc, affaire]).intersection(Z).difference(trot).difference(B.buffer(1.4)).buffer(-1.6).buffer(1.6).simplify(.3)          # abords des voies de service, commerces et ateliers : asphalte
 if not CENTRE: ballast = only(ballast)
+# terrain vague : sol construit sans usage connu, à plus de 10 m d'un bâtiment et de 4 m d'une rue ; une pelouse, plutôt qu'un dallage qui n'existe pas
+usage = area(lambda t: 'aeroway' in t or t.get('landuse') == 'railway' or t.get('railway') in ('platform', 'station') or t.get('public_transport') == 'platform' or t.get('leisure') in ('stadium', 'playground') or t.get('leisure') == 'pitch' or t.get('amenity') in ('fuel', 'bus_station', 'marketplace') or t.get('place') == 'square' or t.get('highway') in ('pedestrian', 'footway', 'platform', 'service'))
+VAGUE = Z.difference(unary_union([B.buffer(10), Ra.buffer(4), Rs.buffer(4), Tb.buffer(4), plaza, usage, cour, water, rock, green, gm, champ, wood] + [t.buffer(6) for t in tram])); VAGUE = unary_union([p for p in shapely.get_parts(VAGUE) if p.area > 40] or [Point(0, 0).buffer(.01)]); gm = gm.union(VAGUE.buffer(.05)).difference(plaza); print('terrain vague rendu à la pelouse', round(VAGUE.area), 'm²')
+bosquet = unary_union([p for p in shapely.get_parts(wood.buffer(-7).buffer(7.5).intersection(wood)) if p.area > 5000] or [Point(0, 0).buffer(.01)])                 # feuilles mortes dans les vrais bois seulement ; herbe sous les rangées d'arbres
 Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban, champ, cour = map(only, (Tb, Ra, Rs, water, green, wood, rock, plaza, path, gm, urban, champ, cour))
 cls, rest = [], Z.difference(B.buffer(-.35)).difference(unary_union((poke(AD0, AD1, .35) + poke(VI0, VI1, 0) if CENTRE else sum((poke(a, b, 0, d['half'] + .2) for a, b, d in SP), []) + cutP) or [Point(0, 0).buffer(.1)]))
 def take(name, g):
@@ -142,13 +146,13 @@ def take(name, g):
 Tram = Tb.difference(Rs); Road = unary_union([Ra, Rs, Tram]).buffer(0)
 Raised0 = Z.difference(Road); kerb = Road.buffer(.17, join_style='mitre').difference(Road).difference(water).difference(wood).difference(unary_union([green, gm]))
 take('tgrass', Tram.intersection(Tg.difference(Ra.buffer(.4)))) if not CENTRE else None; take('tram', Tram); take('asphalt', Ra); take('sett', Rs); take('water', water); take('kerb', kerb.difference(wood.buffer(.5)))
-take('path', path.intersection(unary_union([green, wood, gm, champ])).difference(plaza)); take('plaza', plaza); take('rock', rock); take('ballast', ballast) if TRAMQ else None; take('wood', wood.difference(urban)); take('grass', green); take('champ', champ.difference(urban)); take('gm', gm); take('cour', cour); take('pave', rest); print()
+take('path', path.intersection(unary_union([green, wood, gm, champ])).difference(plaza)); take('plaza', plaza); take('rock', rock); take('ballast', ballast) if TRAMQ else None; take('wood', bosquet.difference(urban)); take('grass', green.union(wood.difference(bosquet).difference(urban))); take('champ', champ.difference(urban)); take('gm', gm); take('cour', cour); take('pave', rest); print()
 green = unary_union([green, gm, champ])
 pickle.dump(dict(cls=cls, R=R, tram=tram, ponts=PTS, adolphe=(AD0, AD1), viaduc=(VI0, VI1), spans=SP, Rdeck=RD_, Road=Road, water=water, wood=wood, green=green, chant=CHANT, pk=PK, plaza=plaza), open(D + 'ground.pkl', 'wb'))
 # --- maillage
 T = lambda h: srgb(h)
 STY = dict(tgrass=('grass', T('#68793c'), 0), ballast=('rubble', T('#6b6258'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06), champ=('grass', T('#7c7a47'), .06), cour=('asphalt', T('#6a6a6b'), .12),
-           plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#5c5138'), 0), grass=('grass', T('#68793c'), .1), gm=('grass', T('#63743a'), .06), pave=('sidewalk', T('#97948d'), .12))
+           plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#4d4b2d'), 0), grass=('grass', T('#68793c'), .1), gm=('grass', T('#63743a'), .06), pave=('sidewalk', T('#97948d'), .12))
 cx, cy = np.meshgrid(np.arange(X0, X1, STEP), np.arange(Y0, Y1, STEP)); cells = shapely.box(cx.ravel(), cy.ravel(), cx.ravel() + STEP, cy.ravel() + STEP); tree = shapely.STRtree(cells)
 nrm = lambda e, n: (lambda a, b: np.stack([-a, -b, np.ones_like(a)], -1) / np.sqrt(a * a + b * b + 1)[..., None])((hf(e + 1, n) - hf(e - 1, n)) / 2, (hf(e, n + 1) - hf(e, n - 1)) / 2)
 G = Geo(); offs = np.zeros(0)
