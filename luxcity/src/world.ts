@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Chargement du monde : tuiles compressées, textures en tableau, ciel, lointain.
 import * as THREE from 'three';
 import { G, PAGES, worldMaterial } from './shade.ts';
@@ -15,6 +16,8 @@ export class Pages { readonly x0: number; readonly y0: number; readonly w: numbe
   cell(i: number, j: number): number { return i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : this.id[j * this.w + i]; }
   at(x: number, y: number): number { return this.cell(Math.floor((x - this.x0) / 100), Math.floor((y - this.y0) / 100)); } }
 export let BASE = 'w/'; export let TEX = 'tex/';
+/** Mise au point : ?w=apercu charge un monde partiel (APERCU="stade t00" python s8_pack.py réunion ../public/apercu). */
+if (import.meta.env.DEV) { const q = new URLSearchParams(location.search).get('w'); if (q) BASE = `${q}/`; }
 const gunzip = async (r: Response): Promise<ArrayBuffer> => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
 /** Fichiers à nom fixe : revalidés à chaque visite, pour ne jamais mélanger deux versions du monde. */
 export const fresh = (u: string): Promise<Response> => fetch(u, { cache: 'no-cache' });

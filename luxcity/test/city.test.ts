@@ -31,3 +31,16 @@ test('le trafic naît autour du joueur dans chaque quartier et reste sur la chau
   const { Traffic } = await import('../src/traffic.ts'), g = () => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); return b; }, k = new Proxy({} as Record<string, THREE.BufferGeometry>, { get: () => g() }), T = new Traffic(new Net(ph), ph, k, new THREE.Material(), 26);
   for (const [n, x, y] of [['Pont Adolphe', -266, -66], ['Stade', -1255, -3377], ['Hollerich', -906, -1493], ['Kirchberg', 1129, 1141], ['Neudorf', 4287, 1909], ['Aéroport', 5962, 2684], ['Gare', 215, -1094], ['Bonnevoie', 448, -1732], ['Howald', 454, -2959], ['Cloche d’Or', -367, -2876], ['Étoile', -749, 447], ['Luxexpo', 3318, 2841], ['Héienhaff', 6289, 3554]] as const) { for (let i = 0; i < 60 * 25; i++) T.update(1 / 60, { x, y, v: 0 }, []); const near = T.cars.filter((c) => Math.hypot(c.x - x, c.y - y) < 335), run = near.filter((c) => c.v > 1).length, off = near.filter((c) => { const d = ph.deck(c.x, c.y); return !d && ph.surf(c.x, c.y) > 2; }).length; console.log(n, near.length, 'voitures', run, 'en mouvement', off, 'hors chaussée'); assert.ok(near.length >= 12 && run >= 4 && off <= 2, n); }
 });
+test('les monuments sont là, à leur vraie hauteur, et éclairés la nuit', () => {
+  const M: [string, number, number, number][] = [['Stade', 76076, 71330, 20], ['P+R', 75862, 71418, 27], ['Tour Drosbach', 75892, 71587, 52], ['Château d’eau', 76497, 71522, 70], ['Cloche d’Or', 76808, 72028, 68], ['Parlement européen', 78645, 76300, 103], ['Philharmonie', 78150, 75978, 57], ['Cour de justice', 78284, 76407, 140], ['Porte de l’Europe', 78214, 76049, 102], ['d’Coque', 78827, 76530, 55], ['MUDAM', 77977, 75815, 52], ['Fort Thüngen', 77931, 75767, 26], ['Bibliothèque nationale', 79840, 77220, 72]];
+  for (const [nom, e, n, z] of M) {
+    const x = e - 77250, y = n - 75000, T = idx.chunks.filter((c) => Math.abs(c.c[0] - x) <= 60 && Math.abs(c.c[1] - y) <= 60); let top = -99, lum = 0;
+    for (const c of T) { const b = chunk(c, true); for (const m of c.m) if (m.g === 'b') { top = Math.max(top, c.c[2] + (m as unknown as { z: number[] }).z[1]); for (let i = m.k; i < m.k + m.n * 4 && lum < 200; i++) lum = Math.max(lum, b[i]); } }
+    console.log(nom, 'sommet', top.toFixed(0), 'attendu', z); assert.ok(top > z - 2, `${nom} : ${top}`); assert.ok(lum > 60, `${nom} sans lumière`);
+  }
+});
+test('Parlement : la place sous le grand toit est ouverte, entre les colonnes', () => {
+  const o = [78475 - 77250, 76217 - 75000], l = Math.hypot(196, 80), u = [196 / l, 80 / l], P = (s: number, t: number) => [o[0] + u[0] * s - u[1] * t, o[1] + u[1] * s + u[0] * t], w = W.walls as unknown as number[] | Float32Array; let bloque = 0, plein = 0;
+  const coupe = (a: number[], b: number[]) => { const d = (p: number[], q: number[], r: number[]) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); let k = 0; for (let i = 0; i < w.length; i += 5) { const c = [w[i], w[i + 1]], e = [w[i + 2], w[i + 3]]; if (d(a, b, c) * d(a, b, e) < 0 && d(c, e, a) * d(c, e, b) < 0) k++; } return k; };
+  for (const s of [91.1, 105.5, 119.9, 134.3]) bloque += coupe(P(s, -6), P(s, 13)); plein = coupe(P(40, -6), P(40, 20)); assert.equal(bloque, 0); assert.ok(plein > 0);
+});

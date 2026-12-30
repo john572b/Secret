@@ -1,5 +1,6 @@
 """Empaquetage. « secteur » (SECT=…) : tuiles de 100 m, sommets de 24 octets, plans d'octets différenciés puis gzip.
 « réunion DOSSIER » : assemble tous les secteurs, regroupe les tuiles en lots chargés au fil de la route, et écrit les cartes par pages."""
+from icones import vides
 import numpy as np, json, gzip, os, sys, pickle, cv2, shapely
 from shapely.geometry import box, LineString
 from common import *
@@ -64,7 +65,7 @@ def ligne(S):
     return out
 def reunion(OUT):
     os.makedirs(OUT, exist_ok=True); [os.remove(f'{OUT}/{f}') for f in os.listdir(OUT) if f.startswith(('tuiles', 'jour_', 'nuit_')) or f in ('nuit.bin', 'height.bin', 'index.json', 'walls.bin', 'bake.png', 'bakesun.png', 'nuit.png', 'nuitlamp.png', 'surf.png', 'map.jpg')]
-    S = {k: pickle.load(open(f'{PK}{k}.pkl', 'rb')) for k in SECTORS if os.path.exists(f'{PK}{k}.pkl')}; print('secteurs', *S); U = shapely.union_all([zone_of(k) for k in S]); A0, B0 = GX0 + 100 * I0, GY0 + 100 * J0
+    S = {k: pickle.load(open(f'{PK}{k}.pkl', 'rb')) for k in SECTORS if os.path.exists(f'{PK}{k}.pkl') and k in os.environ.get('APERCU', k).split()}; print('secteurs', *S); U = shapely.union_all([zone_of(k) for k in S]); A0, B0 = GX0 + 100 * I0, GY0 + 100 * J0
     cells = [(tuple(c), k) for k in S for c in S[k]['cells']]; pg = {c: n for n, (c, _) in enumerate(cells)}; NP = int(np.ceil(np.sqrt(len(cells)))); PX = 102; atl = {k: np.zeros((NP * PX, NP * PX, 4), 'u1') for k in ('day', 'night')}; HP = np.zeros((len(cells), 51 * 51), 'i2'); SF = np.zeros((NP * 100, NP * 100), 'u1')
     canv = {k: np.zeros((GH * 100, GW * 100, 4), 'u1') for k in atl}
     for k, q in S.items():
@@ -111,7 +112,7 @@ def reunion(OUT):
             for l in shapely.get_parts(shapely.line_merge(r['g'].intersection(U.buffer(-3)))):
                 if l.geom_type != 'LineString' or l.length < 3: continue
                 c = np.asarray(l.coords); c = c if r['g'].project(shapely.Point(c[0])) <= r['g'].project(shapely.Point(c[-1])) else c[::-1]; net.append(dict(p=np.round(c - (OX, OY), 2).tolist(), w=round(r['w'], 2), n=r['n'], o=r['o'], h=r['h'], s=r['s']))
-    F = shapely.union_all([shapely.make_valid(f) for k in S for f in S[k]['foot'] if not f.is_empty], grid_size=1e-3); FU = F.buffer(.02).simplify(.15).intersection(U.buffer(40)); W = []
+    F = shapely.union_all([shapely.make_valid(f) for k in S for f in S[k]['foot'] if not f.is_empty], grid_size=1e-3); F = F.difference(vides()); FU = F.buffer(.02).simplify(.15).intersection(U.buffer(40)); W = []
     for p in shapely.get_parts(FU):
         if p.geom_type != 'Polygon': continue
         for r in [p.exterior] + list(p.interiors): q = np.asarray(r.coords) - (OX, OY); W += np.c_[q[:-1], q[1:], np.zeros(len(q) - 1)].tolist()

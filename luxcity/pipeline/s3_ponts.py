@@ -11,16 +11,6 @@ def build(E):
         for a, b in ((h - .06, h), (h * .5, h * .5 + .04), (.12, .16)):
             for q in ([(y - .03, b), (y + .03, b)], [(y + .03, a), (y + .03, b)], [(y - .03, b), (y - .03, a)]): rail(B, 0, B.L, z, q, L['metal'], tint, 6.0)
         for s in np.arange(.5, B.L, step): G.box(B(s, y, float(z(np.array(s))) - .3), B.n(.03, 0), B.n(0, .04), [0, 0, h + .3], L['metal'], tint, .6)
-    if S_ == 'stade':                                                                    # Stade de Luxembourg : résille de losanges métalliques devant la façade (dessin approché)
-        ft = pickle.load(open(D + 'foot.pkl', 'rb')); q = min(ft, key=lambda g: g.distance(Point(76110, 71385))).simplify(1.); q = shapely.geometry.polygon.orient(q, 1.); c = np.asarray(q.exterior.coords); M = np.load(D + 'mns.npy').astype('f8') - OZ; ins = q.buffer(-3).exterior; top = float(np.median([map_coordinates(M, [[(N1 - p[1]) * 2 - .5], [(p[0] - E0) * 2 - .5]], order=1)[0] for p in np.asarray(shapely.segmentize(ins, 4.).coords)])) - .2
-        for a, b in zip(c[:-1], c[1:]):
-            l_ = np.hypot(*(b - a)); u = (b - a) / l_; n = np.array([u[1], -u[0]]); k = max(1, round(l_ / 5.2)); w = l_ / k; lo = max(float(hf(*(a + u * s + n * 2))) for s in np.linspace(0, l_, 9)) + 4.2; m = max(1, round((top - lo) / 6.4)); h = (top - lo) / m
-            for i in range(k):
-                for j in range(m):
-                    for sg in (1, -1):
-                        for x0, z0_, dx in ((i * w + w / 2, lo + j * h, sg * w / 2), (i * w + w / 2 + sg * w / 2, lo + j * h + h / 2, -sg * w / 2)): p = a + u * x0 + n * .55 - (OX, OY); G.box([*p, z0_], np.array([*u, 0]) * .17, np.array([*n, 0]) * .12, [*(u * dx), h / 2], L['metal'], srgb('#d9cfb6'), .5)
-            for z_ in (lo, top): p = (a + b) / 2 + n * .55 - (OX, OY); G.box([*p, z_ - .2], np.array([*u, 0]) * (l_ / 2 + .6), np.array([*n, 0]) * .16, [0, 0, .4], L['metal'], srgb('#d9cfb6'), .8)
-        print('résille du stade : sommet', round(top + OZ, 1))
     for a, b, d in gr['spans']:
         B = Span(a, b); Ln = B.L; z0, z1 = d['z0'] - OZ, d['z1'] - OZ; z = lambda s, z0=z0, z1=z1, Ln=Ln: z0 + (z1 - z0) * np.asarray(s, 'f8') / Ln; h, kl, kr = d['half'], d['kl'], d['kr']; red = d['k'] == 'rouge'; tr = red and (6.0, 9.2)     # voie du tram, côté sud
         strip(B, 0, Ln, kr, -kl, z, L['asphalt'], srgb('#5d5d5f'))

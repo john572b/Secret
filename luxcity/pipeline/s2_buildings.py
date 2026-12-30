@@ -27,7 +27,7 @@ NAMED = {'spuerkeess': ((76970, 74642), dict(st='stone', wall=srgb('#bd9f6f'), l
          'casino': ((77021, 75026), dict(st='stone', wall=srgb('#d5bf94'), layer='ashlar', win=1, bay=3.4, gf=4.6, fl=4.4, ww=1.6, wh=2.9, frame='#efeadd', shops=0))}
 GLASS = dict(st='modern', wall=srgb('#8f9498'), layer='metal', win=3, bay=1.6, gf=4.6, fl=3.8, ww=1.5, wh=2.95, frame='#3a3f44', shops=0)
 if not CENTRE: NAMED = {k: v for k, v in dict(                                               # repères du trajet
-    stade=((76110, 71385), dict(GLASS, wall=srgb('#c9c3b4'), bay=2.6, gf=4.6, fl=4.4, ww=2.4, wh=3.9)), aerogareA=((83489, 77736), dict(GLASS, wall=srgb('#b9bdbf'), bay=3.0, ww=2.86, fl=4.6, wh=3.7)), aerogareB=((83297, 77533), dict(GLASS, wall=srgb('#c4c7c8'), bay=3.0, ww=2.86, fl=4.2, wh=3.3))).items() if Z.contains(Point(v[0]))}
+    aerogareA=((83489, 77736), dict(GLASS, wall=srgb('#b9bdbf'), bay=3.0, ww=2.86, fl=4.6, wh=3.7)), aerogareB=((83297, 77533), dict(GLASS, wall=srgb('#c4c7c8'), bay=3.0, ww=2.86, fl=4.2, wh=3.3))).items() if Z.contains(Point(v[0]))}
 CHURCH = dict(st='church', wall=srgb('#d8c49c'), layer='ashlar_small', win=7, bay=5, gf=3, fl=11, ww=1.4, wh=5, frame='#3a3a3a', shops=0); near = {}
 for k, (p, s) in NAMED.items():
     i = int(ftree.nearest(Point(p))); near[i] = (k, s)
@@ -87,10 +87,12 @@ CORN = [(0, -.5), (.06, -.5), (.06, -.36), (.13, -.3), (.13, -.2), (.3, -.1), (.
 AWN = ['#7d1f24', '#1f4a3c', '#22344f', '#c9b48a', '#3a3533', '#a4572c', '#e2d9c4']
 Z30 = Z.buffer(30); KS = list(SECTORS); PREV = [zone_of(k).buffer(30) for k in KS[:KS.index(S_)]]          # un bâtiment à cheval appartient au premier secteur qui le touche
 PART, NP = int(sys.argv[1]), int(sys.argv[2])
+from icones import ICONES, indices
+ICO = set(sum((indices(foot, p) for p in ICONES.get(S_, {}).values()), []))                          # monuments refaits à la main par s2_icones.py
 EXT = [0.]
 stats = dict(modern=0, classic=0, stone=0, church=0, low=0); INFO = []
 for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
-    if bi % NP != PART or ft.is_empty or ft.area < 6 or not ft.intersects(Z30) or (not CENTRE and any(ft.intersects(q) for q in PREV)): continue
+    if bi % NP != PART or bi in ICO or ft.is_empty or ft.area < 6 or not ft.intersects(Z30) or (not CENTRE and any(ft.intersects(q) for q in PREV)): continue
     r = np.random.default_rng(7919 * bi + 13); loc = np.array([OX, OY, OZ]); F = []; T = []
     for p in geom.geoms:
         P, n, ar = face(np.asarray(p.exterior.coords) - loc)

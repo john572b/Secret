@@ -28,6 +28,8 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - **Voiture** : modelée par surfaces implicites aux cotes publiées (`pipeline/s12_aceman.py`). Version préparée pour le jeu : 285 kW et quatre roues motrices, 0 à 100 km/h en 4,8 s, 219 km/h (de série : 190 kW, traction avant). Rapport unique, freinage par récupération, écran rond en direct.
 - **Rues** : voitures, passants, panneaux et mobilier modélisés dans `pipeline/s13_rues.py`, posés d'après OpenStreetMap quand la donnée existe.
 - **Bâtiments pleins** : murs descendus jusqu'au terrain, dessous fermés, double face et noyau opaque. `pipeline/chk_through.py` mesure s'il reste un trou.
+- **Monuments** (`pipeline/icones.py`, `ico.py`, `i_*.py`) : stade et ses deux parkings, tour Drosbach, château d'eau de Gasperich, Cloche d'Or, Parlement européen, tours de la Cour de justice, Philharmonie, Porte de l'Europe, d'Coque, MUDAM, Fort Thüngen et Bibliothèque nationale sont modélisés un par un d'après photos et plans d'architectes, dans leur volume officiel, avec leur propre éclairage de nuit. `icones.py` dit quel bâtiment officiel chacun remplace. Aucune photo de référence n'est dans le jeu ni dans le dépôt.
+- **Aperçu rapide d'un quartier** : `APERCU="stade t00" python s8_pack.py réunion ../public/apercu_x`, puis `?w=apercu_x` en développement. À retirer de `public/` avant de construire le jeu.
 - **Végétation** : arbres placés d'après le LiDAR, en 3D près de la caméra, en vignettes éclairées au loin.
 - **Chargement au fil de la route** (`src/world.ts`) : la ville est découpée en 127 lots ; seuls ceux à moins de 500 à 1 100 m sont en mémoire, avec anticipation dans le sens de la marche. `tools/stream.cjs` mesure ce qui manque autour de la voiture sous un débit limité.
 - **Poids** (`pipeline/leger.py`, `mesh` dans `src/world.ts`) : le sol est rangé en écart au relief, la lumière précalculée est débarrassée de son grain sous 3 à 4 niveaux sur 255 ; les tuiles perdent 30 %.
@@ -52,7 +54,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - Les reflets au sol ne montrent que ce qui est visible à l'image.
 - Fenêtres, teintes de façades, enseignes et intérieurs sont imaginés (voir `SOURCES.md`).
 - Au-delà de 500 m de la ligne, les rues s'arrêtent à des barrières de chantier : la zone n'est pas toute la ville.
-- Le Pont Rouge, le stade et l'aérogare sont des dessins approchés ; leur volume officiel est respecté. Les autoroutes sont un décor, sans accès ni circulation.
+- Le Pont Rouge, l'aérogare et la gare centrale sont des dessins approchés ; leur volume officiel est respecté. Sur les monuments, le rythme des panneaux, les vitrines et l'image de l'écran géant sont imaginés. Les autoroutes sont un décor, sans accès ni circulation.
 - L'itinéraire bleu du plan emprunte 42 m de rues à contresens à l'aller, aucun au retour.
 - Les tunnels routiers sont fermés à la voiture. Les deux tunnels du tram, trop récents pour le relevé laser, suivent une pente estimée entre leurs deux bouches.
 - Quelques bouts de ruelles restent bloqués ; `npm test` en donne la liste.
