@@ -93,11 +93,13 @@ def toits(G, F, tint, layer='metal', pente=None, sous=None, rough=.8, mini=-1e9)
 def acrotere(G, F, tint, h=.5, e=.3, mini=12., zmin=-1e9, layer='metal'):
     """Relevé en bord de toit plat."""
     for V, n, t, ar, pc in F:
-        if n[2] < .985 or ar < mini or V[:, 2].mean() < zmin: continue
+        if n[2] < .985 or ar < mini or V[:, 2].mean() < zmin or np.ptp(V[:, 2]) > .8: continue                    # pas de relevé plat sur un toit en pente
         g = shapely.union_all([Polygon(V[k][:, :2]).buffer(.01) for k in t]); g = g.simplify(.05); r = g.difference(g.buffer(-e)); G.dalle(r, V[:, 2].mean() - .05, V[:, 2].mean() + h, L[layer], tint, .7, bas=False)
 def vitrage(G, w, z0, z1, fl, bay, ha=None, sill=0., typ=3, trim='#2d3034', frame='#26292d', out=.16, jeu=.05, lit=None, marge=.05):
     """Vitrage posé devant un mur : une vitre par travée et par étage. w = (O, u, n, polygone)."""
-    O, u, n, pg = w; a0, b0, a1, b1 = pg.bounds; p = P3(O, u, n); l = a1 - a0 - 2 * marge
+    O, u, n, pg = w
+    if pg.is_empty: return
+    a0, b0, a1, b1 = pg.bounds; p = P3(O, u, n); l = a1 - a0 - 2 * marge
     if l < .5: return
     m = max(1, round(l / bay)); b = l / m; z = max(z0, b0); nz = max(1, round((min(z1, b1) - z) / fl)); f = (min(z1, b1) - z) / nz; h = (ha or f) - jeu if ha is None or ha < f else f - jeu; q = pg.buffer(.05); shapely.prepare(q)
     for j in range(nz):
