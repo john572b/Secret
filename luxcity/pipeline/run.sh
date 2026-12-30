@@ -12,7 +12,7 @@ for s in "$@"; do case $s in
   extraits) for q in $ALL; do if [ $q = c ]; then $P s0_extract.py; else SECT=$q $P s0_extract2.py $q; fi; done;;
   sol) for q in $ALL; do case $q in t*) ;; *) SECT=$q $P s1_ground.py;; esac; done; ./s1_tram.sh; $P s1_couture.py;;
   façades) ./s2_tout.sh $ALL;;
-  profil) for q in c glacis; do SECT=$q $P s3_landmarks.py; done; $P s17_profil.py; $P s1_profil.py; $P s1_routes.py t00 t01 t02 t03 t04 t05 t06 t07 t08 t09 t11 t12 t13; for q in $ALL; do SECT=$q $P s1_jupes.py; done;;
+  profil) for q in c glacis; do SECT=$q $P s3_landmarks.py; done; $P s17_profil.py; $P s1_profil.py; $P s1_routes.py t00 t01 t02 t03 t04 t05 t06 t07 t08 t09 t11 t12 t13; $P s1_piles.py hollerich t06 t07 t11; for q in $ALL; do SECT=$q $P s1_jupes.py; done;;
   plantes) ./s34_tout.sh $ALL;;
   quick) Q=quick;;
   lumière) ./s5_tout.sh $Q $ALL;;

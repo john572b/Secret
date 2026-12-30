@@ -16,6 +16,8 @@ bld = pickle.load(open(D + 'bld.pkl', 'rb'))
 foot = []
 for G in bld.geometry:
     t = [shapely.force_2d(p) for p in G.geoms]; t = [p.buffer(0) for p in t if p.area > .05]; foot.append(unary_union(t))
+FANTOMES = [(76730, 75743)]                                              # au relevé de 2023, mais absent de la photo aérienne de 2025 : halle foraine du Glacis
+foot = [Polygon() if any(not f.is_empty and f.intersects(Point(x)) for x in FANTOMES) else f for f in foot]
 pickle.dump(foot, open(D + 'foot.pkl', 'wb')); B = unary_union(foot).buffer(.02)
 lay = lambda t: int(float(t.get('layer', 0) or 0)) if str(t.get('layer', 0)).lstrip('-').isdigit() else 0
 MOTOR = dict(primary=3.3, secondary=3.2, tertiary=3.1, unclassified=2.8, residential=2.75, living_street=3.6, service=3.2)
@@ -92,7 +94,7 @@ Ra = Ra.buffer(1.2).buffer(-2.4).buffer(1.2).intersection(Z).difference(adolphe)
 Rs = rp(sett).difference(clear).buffer(.8).buffer(-1.6).buffer(.8).intersection(Z).difference(Ra).difference(adolphe).difference(viaduc)
 TW = [(LineString(p), t.get('surface') == 'grass') for i, p, t, r in W if t.get('railway') == 'tram' and t.get('tunnel', 'no') == 'no' and i not in PW and len(p) > 1]; tram = [g for g, _ in TW if g.intersects(Z)]; Tg = unary_union([g.buffer(2.1, cap_style='flat') for g, v in TW if v and not CENTRE] or [Point(0, 0).buffer(.01)])
 Tb = unary_union([t.buffer(1.45, cap_style='flat') for t in tram] or [Point(0, 0).buffer(.01)]).union(Tg).intersection(Z).difference(B).difference(adolphe)
-ballast = area(lambda t: t.get('landuse') == 'railway').union(unary_union([LineString(p).buffer(3.2) for i, p, t, r in W if t.get('railway') == 'rail' and t.get('tunnel', 'no') == 'no' and t.get('bridge', 'no') == 'no' and len(p) > 1] or [Point(0, 0).buffer(.01)])).intersection(Z) if TRAMQ else Point(0, 0).buffer(.01)
+ballast = Point(0, 0).buffer(.01).union(unary_union([LineString(p).buffer(8.5) for i, p, t, r in W if t.get('railway') == 'rail' and t.get('tunnel', 'no') == 'no' and t.get('bridge', 'no') == 'no' and len(p) > 1] or [Point(0, 0).buffer(.01)]).buffer(-5.)).intersection(Z) if TRAMQ else Point(0, 0).buffer(.01)
 water = unary_union([area(lambda t: t.get('natural') == 'water' or t.get('waterway') == 'riverbank')] + [LineString(p).buffer(1.6 if 'trusse' in (t.get('name') or '') else 4.5).intersection(Z) for i, p, t, r in W if t.get('waterway') in ('river', 'stream') and t.get('tunnel', 'no') == 'no']).difference(B)
 if PONTS: water = water.difference(unary_union(PONTS).buffer(2.2))                # la rivière passe sous la chaussée : elle ne la recreuse pas
 # plan d'eau : le relevé LiDAR y est bruité, on y pose un niveau lissé le long du cours
@@ -151,8 +153,8 @@ green = unary_union([green, gm, champ])
 pickle.dump(dict(cls=cls, R=R, tram=tram, ponts=PTS, adolphe=(AD0, AD1), viaduc=(VI0, VI1), spans=SP, Rdeck=RD_, Road=Road, water=water, wood=wood, green=green, chant=CHANT, pk=PK, plaza=plaza), open(D + 'ground.pkl', 'wb'))
 # --- maillage
 T = lambda h: srgb(h)
-STY = dict(tgrass=('grass', T('#4f7535'), 0), ballast=('rubble', T('#6b6258'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06), champ=('grass', T('#727a42'), .06), cour=('asphalt', T('#6a6a6b'), .12),
-           plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#4d4b2d'), 0), grass=('grass', T('#4f7535'), .1), gm=('grass', T('#4b7033'), .06), pave=('sidewalk', T('#97948d'), .12))
+STY = dict(tgrass=('grass', T('#557338'), 0), ballast=('rubble', T('#77726b'), .02), tram=('granite', T('#a39c90'), 0), asphalt=('asphalt', T('#5d5d5f'), 0), sett=('sett', T('#7d766d'), 0), water=('water', T('#2f3a30'), -.25), kerb=('granite', T('#b5ada0'), .12), path=('lawn', T('#a99a80'), .06), champ=('grass', T('#727a42'), .06), cour=('asphalt', T('#6a6a6b'), .12),
+           plaza=('sett_square', T('#a79c8b'), .12), rock=('cliff', T('#a88f6b'), 0), wood=('forest', T('#4d4b2d'), 0), grass=('grass', T('#557338'), .1), gm=('grass', T('#506e36'), .06), pave=('sidewalk', T('#97948d'), .12))
 cx, cy = np.meshgrid(np.arange(X0, X1, STEP), np.arange(Y0, Y1, STEP)); cells = shapely.box(cx.ravel(), cy.ravel(), cx.ravel() + STEP, cy.ravel() + STEP); tree = shapely.STRtree(cells)
 nrm = lambda e, n: (lambda a, b: np.stack([-a, -b, np.ones_like(a)], -1) / np.sqrt(a * a + b * b + 1)[..., None])((hf(e + 1, n) - hf(e - 1, n)) / 2, (hf(e, n + 1) - hf(e, n - 1)) / 2)
 G = Geo(); offs = np.zeros(0)

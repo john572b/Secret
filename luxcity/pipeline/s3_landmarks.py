@@ -174,8 +174,8 @@ for i, p, t, r in W:
         COL += [[*q[x], *q[x + 1]] for x in range(len(q) - 1)]
 # double face de sécurité : les murs fins sont vus des deux côtés par leur couronnement
 # ================= RAILS, PASSAGES PIÉTONS, LIGNES
-def ribbon(c, w, layer, tint, dz, z=None, rough=1.0, tgt=None):
-    c = np.asarray(shapely.segmentize(LineString(c), 1.0).coords)
+def ribbon(c, w, layer, tint, dz, z=None, rough=1.0, tgt=None, pas=1.0):
+    c = np.asarray(shapely.segmentize(LineString(c), pas).coords)
     if len(c) < 2: return
     d = np.gradient(c, axis=0); d /= np.maximum(np.hypot(*d.T), 1e-9)[:, None]; nn = np.stack([-d[:, 1], d[:, 0]], -1); a, b = c + nn * w / 2, c - nn * w / 2; s = np.concatenate([[0], np.cumsum(np.hypot(*(c[1:] - c[:-1]).T))]); za, zb = (hf(*a.T), hf(*b.T)) if z is None else (z(c), z(c)); M = len(c); j = np.arange(M - 1)
     (tgt or K).add(np.concatenate([np.c_[a - (OX, OY), za + dz], np.c_[b - (OX, OY), zb + dz]]), [0, 0, 1], np.concatenate([np.c_[s, s * 0], np.c_[s, s * 0 + w]]), layer, tint, np.stack([j, j + M, j + M + 1, j, j + M + 1, j + 1], -1), rough)
@@ -203,14 +203,36 @@ for r in Rs:
         if nid in cr and j < len(c) and zone.contains(Point(c[j])):
             d = c[min(j + 1, len(c) - 1)] - c[max(j - 1, 0)]; d = d / max(np.hypot(*d), 1e-9); m = np.array([-d[1], d[0]]); hw = r['w'] / 2 - .35; nz += 1; zeb.append(Point(c[j]).buffer(3.2))
             for s in np.arange(-hw + .25, hw, 1.0): q = c[j] + m * s; ribbon([q - d * 1.6, q + d * 1.6], .5, L['paint'], WHT, .012) if gr['Road'].contains(Point(q)) else None
-if not CENTRE:                                                                                  # voies ferrées : ballast et rails
-    for i, p, t, _ in W:
-        if t.get('railway') != 'rail' or t.get('bridge', 'no') != 'no' or t.get('tunnel', 'no') != 'no' or len(p) < 2: continue
-        for l in shapely.get_parts(LineString(p).intersection(zone).difference(gr['Road'])):
-            if l.geom_type != 'LineString' or l.length < 2: continue
-            ribbon(l.coords, 3.4, L['rubble'], srgb('#6b6258'), .13)
-            for sg in (-1, 1):
-                for m in shapely.get_parts(l.parallel_offset(.7175, 'left' if sg > 0 else 'right')): m.is_empty or ribbon(m.coords, .07, L['metal'], srgb('#8f7d6f'), .24, rough=.5)
+# voies ferrées : lit de ballast sombre, traverses, rails ; quais relevés, en dalle à bord clair
+QUAIS = [q for q in (Polygon(o, i_).buffer(0) for _, o, i_, t in A if len(o) > 3 and (t.get('railway') == 'platform' or t.get('public_transport') == 'platform' and t.get('train') == 'yes') and t.get('tram') != 'yes' and t.get('highway') is None) if q.area > 140 and q.intersects(zone)]
+VF = [LineString(p) for i, p, t, _ in W if t.get('railway') == 'rail' and t.get('bridge', 'no') == 'no' and t.get('tunnel', 'no') == 'no' and len(p) > 1]; VFU = unary_union(VF or [Point(0, 0)]).buffer(1.7); QUAIS = [q for q in QUAIS if q.distance(VFU) < 4]
+km = 0
+for g in VF:
+    for l in shapely.get_parts(g.intersection(zone).difference(gr['Road'])):
+        if l.geom_type != 'LineString' or l.length < 2: continue
+        km += l.length / 1000; ribbon(l.coords, 2.9, L['rubble'], srgb('#4e4a46'), .1, pas=2.5)
+        for sg in (-1, 1):
+            for m in shapely.get_parts(l.parallel_offset(.7175, 'left' if sg > 0 else 'right')): m.is_empty or ribbon(m.coords, .11, L['metal'], srgb('#d2cdc6'), .27, rough=.35, pas=2.5)
+        s_ = np.arange(.6, l.length - .3, 1.3)
+        if not len(s_): continue
+        c_ = shapely.get_coordinates(shapely.line_interpolate_point(l, s_)); u_ = shapely.get_coordinates(shapely.line_interpolate_point(l, np.minimum(s_ + .3, l.length))) - shapely.get_coordinates(shapely.line_interpolate_point(l, s_ - .3)); u_ /= np.maximum(np.hypot(*u_.T), 1e-9)[:, None]; v_ = np.stack([-u_[:, 1], u_[:, 0]], -1)
+        q_ = np.stack([c_ - v_ * 1.25 - u_ * .15, c_ + -v_ * 1.25 + u_ * .15, c_ + v_ * 1.25 + u_ * .15, c_ + v_ * 1.25 - u_ * .15], 1).reshape(-1, 2); I_ = (np.arange(len(c_))[:, None] * 4 + [0, 2, 3, 0, 1, 2]); a_ = q_[I_[0]]
+        if (a_[1, 0] - a_[0, 0]) * (a_[2, 1] - a_[0, 1]) < (a_[1, 1] - a_[0, 1]) * (a_[2, 0] - a_[0, 0]): I_ = I_[:, ::-1]
+        K.add(np.c_[q_ - (OX, OY), hf(*q_.T) + .17], [0, 0, 1], q_ - (OX, OY), L['concrete'], srgb('#a8a298'), I_)
+for q in QUAIS:
+    q = q.difference(VFU.buffer(.1)).buffer(-.05).simplify(.1)
+    for p in shapely.get_parts(q):
+        if p.geom_type != 'Polygon' or p.area < 60 or not zone.contains(p.representative_point()): continue
+        x0_, y0_, x1_, y1_ = p.bounds; gx_, gy_ = np.meshgrid(np.arange(x0_, x1_, 2.), np.arange(y0_, y1_, 2.)); k_ = shapely.contains_xy(p, gx_, gy_); e_, n_ = gx_[k_], gy_[k_]
+        if len(e_) < 6: continue
+        M_ = np.c_[np.ones(len(e_)), e_ - x0_, n_ - y0_]; h_ = hf(e_, n_); co_ = np.linalg.lstsq(M_, h_, rcond=None)[0]; r_ = float(np.percentile(h_ - M_ @ co_, 97)); zp = lambda c: np.c_[np.ones(len(c)), c[:, 0] - x0_, c[:, 1] - y0_] @ co_ + min(r_, .8) + .12
+        v_, t_ = tri(p); G.add(np.c_[v_ - (OX, OY), zp(v_)], [0, 0, 1], v_ - (OX, OY), L['sidewalk'], srgb('#a5a29b'), t_)
+        for r in [p.exterior, *p.interiors]:
+            c = np.asarray(shapely.segmentize(LineString(r.coords), 12.).coords)[:, :2]; c = c if shapely.LinearRing(r.coords).is_ccw == (r is p.exterior) else c[::-1]; a, b = c[:-1], c[1:]; d = b - a; m_ = np.hypot(*d.T); k = m_ > .02; a, b, d, m_ = a[k], b[k], d[k], m_[k]; o = np.stack([d[:, 1], -d[:, 0]], -1) / m_[:, None]; za, zb = zp(a), zp(b)
+            G.add(np.stack([np.c_[a - (OX, OY), za - 1.5], np.c_[b - (OX, OY), zb - 1.5], np.c_[b - (OX, OY), zb], np.c_[a - (OX, OY), za]], 1).reshape(-1, 3), np.repeat(np.c_[o, 0 * m_], 4, 0), np.stack([np.c_[0 * m_, 0 * m_], np.c_[m_, 0 * m_], np.c_[m_, 0 * m_ + 1.5], np.c_[0 * m_, 0 * m_ + 1.5]], 1).reshape(-1, 2), L['concrete'], srgb('#8f8c86'), np.arange(len(a))[:, None] * 4 + [0, 1, 2, 0, 2, 3])
+        inn = p.buffer(-.9)
+        for r in [g_.exterior for g_ in shapely.get_parts(inn) if g_.geom_type == 'Polygon' and g_.area > 20]: ribbon(r.coords, .22, L['paint'], srgb('#e9e6dc'), .012, z=zp, pas=6.)
+print('voies', round(km, 1), 'km, quais de gare', len(QUAIS))
 # bout de la zone : barrière de chantier en travers de chaque rue qui continue au-delà
 OUTL = unary_union([zone_of(k) for k in SECTORS]).buffer(-1.6, join_style='mitre').boundary
 for l in shapely.get_parts(shapely.line_merge(OUTL.intersection(unary_union([gr['Road'].buffer(.3)])).intersection(ZP))):
