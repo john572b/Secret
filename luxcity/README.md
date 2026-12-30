@@ -58,4 +58,6 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 - Le Pont Rouge, l'aérogare et la gare centrale sont des dessins approchés ; leur volume officiel est respecté. Sur les monuments, le rythme des panneaux, les vitrines et l'image de l'écran géant sont imaginés. Les autoroutes sont un décor, sans accès ni circulation.
 - L'itinéraire bleu du plan emprunte 42 m de rues à contresens à l'aller, aucun au retour.
 - Les tunnels routiers sont fermés à la voiture. Les deux tunnels du tram, trop récents pour le relevé laser, suivent une pente estimée entre leurs deux bouches.
+- Tram : horaire de journée seulement, toute la journée. La rame qui prend chaque voie de garage, les voyageurs et leur nombre sont imaginés.
+- Parkings : les places suivent les allées relevées, mais leur dessin exact et les voitures garées sont calculés. Un sol construit sans usage connu, loin des bâtiments et des rues, est affiché en pelouse.
 - Quelques bouts de ruelles restent bloqués ; `npm test` en donne la liste.
