@@ -82,9 +82,9 @@ def percer(S, c, r):
     """Ouvertures d'un mur. c : contexte du mur (repère, contour, voisins). Rend les trous, les seuils, les fenêtres et le décor à poser."""
     f = S['fam']; holes, doors, WIN, deco = [], [], [], []; a0, a1, wd, z1, pg, touch, base = c.a0, c.a1, c.a1 - c.a0, c.z1, c.pg, c.touch, c.base; al, acc, trim = S['al'], S.get('acc', S['wall']), S['trim']
     def pose(s, z, w, h, t, fl=0, tr=None, fr=None, porte=False):
-        gl = c.sol(s)
+        gl = c.sol(s); e = -.01 if t in (3, 11) else .1
         if not porte and z < gl + .40: return False
-        if not pg.contains(box(s - w / 2 - .05, z + (.4 if porte else -.05), s + w / 2 + .05, z + h + .06)) or c.oth(s, z + h * .5) or c.oth(s, z + .3, 1.4) or any(q[0] < s + w / 2 + .1 and q[2] > s - w / 2 - .1 and q[1] < z + h and q[3] > z for q in holes): return False
+        if not pg.contains(box(s - w / 2 - .05, z + (.4 if porte else -.05), s + w / 2 + .05, z + h + .06)) or c.oth(s, z + h * .5) or c.oth(s, z + .3, 1.4) or any(q[0] < s + w / 2 + e and q[2] > s - w / 2 - e and q[1] < z + h and q[3] > z for q in holes): return False
         holes.append((s - w / 2, z, s + w / 2, z + h)); WIN.append([*c.pt(s), z, c.nx, c.ny, w, h, t, *(trim if tr is None else tr), *(al if fr is None else fr), r.random(), fl])
         if porte: doors.append((s - w / 2 - .1, s + w / 2 + .1))
         return True

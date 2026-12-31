@@ -203,7 +203,7 @@ for bi, (geom, ft) in enumerate(zip(bld.geometry, foot)):
             oth = lambda s, z, o=.6: (lambda q: any(k != bi and foot[k].contains(Point(q)) for k in ftree.query(Point(q))) and top(*q)[0] > z - .3)(ptxy(s, o))
             if not touch and wd < 3.2 and z1 - z0 < 3.6:                                  # lucarne
                 front = wd > .75 and z1 - z0 > .8 and pg.area > .62 * wd * (z1 - z0); wall(O, u, n, pg, [], L['paint'] if front and st != 'modern' else L[rl], srgb('#d8d3c6') if front and st != 'modern' else slate)
-                if front: w, h = min(wd - .28, 1.5), min(pg.area / wd - .3, 1.7); (w > .4 and h > .45) and WIN.append([*(ptxy((a0 + a1) / 2, .0) - loc[:2]), z0 + .16, nx, ny, w, h, 6, *srgb('#d8d3c6'), *(frame if S['frame'][1] == 'f' else srgb('#ece9df')), r.random(), 0])
+                if front: w, h = min(wd - .28, 1.5), min(pg.area / wd - .3, 1.7); (w > .4 and h > .45) and WIN.append([*(ptxy((a0 + a1) / 2, .09) - loc[:2]), z0 + .16, nx, ny, w, h, 6, *srgb('#d8d3c6'), *(frame if S['frame'][1] == 'f' else srgb('#ece9df')), r.random(), 0])
                 continue
             wn = len(WIN); lay_ = L[S['layer']]; tint = S['wall']; holes = []; doors = []; base = float(np.median(gz)) if touch else z0; street = touch and shapely.contains_xy(drive, *ptxy((a0 + a1) / 2, 3)); half = st != 'low' and wd > 1.6 and z1 - base > 2.2
             soc = (S['z0'] + S['gf'] - .12, S['sl'], S['socle']) if touch and fam in ('resid', 'resid70') and S['nf'] > 1 else None; deco = []; is_shop = False
