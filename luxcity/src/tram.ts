@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 type P2 = [number, number]; export type P3 = [number, number, number];
-export interface Line { p: number[]; stops: [number, string][] }
+export interface Line { p: number[]; stops: [number, string][]; /** Tronçons sous caténaire : début, fin. */ wire?: number[][] }
 interface Seg { p: number[]; s: number; stop: number }
 /** Voies de garage : débuts et fins de parcours des rames courtes, et gorges d'aiguillage. */
 export interface Nav { ways: { start: Seg[]; end: Seg[] }[]; zones: number[][] }
@@ -9,13 +9,14 @@ interface Way { dir: number; long: boolean; p: Float64Array; S: Float64Array; V:
 export interface Rame { /** Parcours suivi. */ k: number; s: number; v: number; wait: number; next: number; pts: P3[]; mesh: number; served: number; long: boolean; /** Numéro de la course dans ce sens. */ trip: number; /** Heure de départ de la course. */ t0: number; lock: number }
 /** Intervalles relevés sur mobiliteit.lu et luxtram.lu : 8 min sur toute la ligne, une rame courte entre deux, soit 4 min au centre. */
 export const H = 480;
-const SEC = [-22.9, -16.1, -9.35, -2.6, 3.15, 9.85, 16.2, 22.9], VMAX = 13.9, BRAKE = 0.95, POOL = 8, DWELL = 20, DMIN = 13, HALF = 23;
+const SEC = [-22.9, -16.1, -9.35, -2.9, 2.9, 9.35, 16.1, 22.9], VMAX = 13.9, BRAKE = 0.95, POOL = 8, DWELL = 20, DMIN = 13, HALF = 23;
 const near = (P: Float64Array, S: Float64Array, e: number, n: number) => { let b = 1e9, s = 0; for (let i = 3; i < P.length; i += 3) { const x = P[i] - P[i - 3], y = P[i + 1] - P[i - 2], t = Math.max(0, Math.min(1, ((e - P[i - 3]) * x + (n - P[i - 2]) * y) / (x * x + y * y || 1))), d = Math.hypot(e - P[i - 3] - x * t, n - P[i - 2] - y * t); if (d < b) { b = d; s = S[i / 3 - 1] + t * (S[i / 3] - S[i / 3 - 1]); } } return s; };
 export class Trams {
   group = new THREE.Group(); ways: Way[]; cars: Rame[] = []; pts: P3[] = []; /** Horloge du service, en secondes. */ clock: number; private t0: number[] = []; private nL = 0; private nS = 0; private cL = 0; private lagS = 0; private lagN = 0;
-  private meshes: { m: THREE.Mesh; d: THREE.Mesh[]; t: Rame | null }[] = []; private P0: Float32Array; private N0: Int8Array; private sec: Uint8Array; private hold: { t: Rame; x: boolean }[][];
+  private meshes: { m: THREE.Mesh; d: THREE.Mesh[]; t: Rame | null }[] = []; private P0: Float32Array; private N0: Int8Array; private sec: Uint8Array; /** Sommets du pantographe. */ private pan: Uint8Array; private hold: { t: Rame; x: boolean }[][];
+  private line: Line[];
   constructor(line: Line[], nav: Nav, g0: THREE.BufferGeometry, mat: THREE.Material, clock = 36000 + Math.random() * 3600) {
-    this.clock = clock; const main = line.map((l) => this.way(l.p, l.stops)); this.ways = main.map((m, k) => ({ ...m, dir: k, long: true, a: 0, b: m.L, off: 0 }));
+    this.line = line; this.clock = clock; const main = line.map((l) => this.way(l.p, l.stops)); this.ways = main.map((m, k) => ({ ...m, dir: k, long: true, a: 0, b: m.L, off: 0 }));
     for (const k of [0, 1]) { const M = main[k], N = nav.ways[k], L = line[k];
       for (const s of N.start) for (const e of N.end) {
         const sa = near(M.p, M.S, s.p[s.p.length - 3], s.p[s.p.length - 2]), sb = near(M.p, M.S, e.p[0], e.p[1]), p = s.p.slice(); let i = 0; while (i < M.S.length && M.S[i] <= sa + 0.2) i++; for (; i < M.S.length && M.S[i] < sb - 0.2; i++) p.push(M.p[i * 3], M.p[i * 3 + 1], M.p[i * 3 + 2]); p.push(...e.p);
@@ -25,7 +26,7 @@ export class Trams {
       } }
     for (const [i, w] of this.ways.entries()) w.z = nav.zones.map(([x0, y0, x1, y1]) => { let a = -1, b = -1; for (let q = 0; q < w.S.length; q++) if (w.p[q * 3] > x0 && w.p[q * 3] < x1 && w.p[q * 3 + 1] > y0 && w.p[q * 3 + 1] < y1) { if (a < 0) a = w.S[q]; b = w.S[q]; } return a < 0 ? null : { a, b, x: i > 1 && (a < w.L / 2 || i % 2 === 1) }; });
     this.hold = nav.zones.map(() => []); for (const w of this.ways) this.free(w); this.plan();
-    this.P0 = new Float32Array(g0.attributes.position.array); this.N0 = new Int8Array(g0.attributes.normal.array); this.sec = new Uint8Array(this.P0.length / 3); for (let i = 0; i < this.sec.length; i++) { const x = this.P0[i * 3]; let k = 0; while (k < 6 && x > SEC[k + 1]) k++; this.sec[i] = k; }
+    this.P0 = new Float32Array(g0.attributes.position.array); this.N0 = new Int8Array(g0.attributes.normal.array); this.sec = new Uint8Array(this.P0.length / 3); for (let i = 0; i < this.sec.length; i++) { const x = this.P0[i * 3]; let k = 0; while (k < 6 && x > SEC[k + 1]) k++; this.sec[i] = k; } const km = g0.attributes.km?.array; this.pan = new Uint8Array(this.sec.length); if (km) for (let i = 0; i < this.pan.length; i++) this.pan[i] = +(km[i * 4 + 3] > 90 && km[i * 4 + 3] < 160);
     const tl = new Float32Array(this.P0); g0 = g0.clone(); g0.setAttribute('tl', new THREE.BufferAttribute(tl, 3)); const D = plates([...new Set(this.ways.map((w) => w.stops[w.stops.length - 1][1]))]);
     for (let i = 0; i < POOL; i++) { const m = new THREE.Mesh(g0.clone(), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; const d = D ? [0, 1].map(() => { const q = new THREE.Mesh(D.geo[0], D.mat); q.visible = false; this.group.add(q); return q; }) : []; this.group.add(m); this.meshes.push({ m, d, t: null }); }
     this.plates = D;
@@ -89,20 +90,24 @@ export class Trams {
       L.sort((a, b) => a.t - b.t); o.push(...L.slice(0, 2).map(({ dir, dest, min }) => ({ dir, dest, min }))); }
     return o;
   }
-  private joints(t: Rame): P3[] { const f = this.ways[t.k].dir ? -1 : 1; return SEC.map((x) => this.at(t.k, t.s + f * x)); }
+  /** L'avant du modèle est toujours en tête : feux blancs devant, rouges derrière. */
+  private joints(t: Rame): P3[] { return SEC.map((x) => this.at(t.k, t.s + x)); }
+  /** Hors caténaire, la rame roule sur ses réserves, pantographe replié. */
+  private wired(t: Rame): number { const w = this.ways[t.k], W = this.line[w.dir].wire, s = t.s + w.off; if (!W || t.s < w.a - 5 || t.s > w.b + 5) return 1; let u = 0; for (const [a, b] of W) u = Math.max(u, Math.min(1, (s - a) / 12, (b - s) / 12)); return Math.max(0, u); }
   /** Chaque caisse est posée entre deux points de la voie. */
   private pose(t: Rame): void {
     const Q = this.meshes[t.mesh], g = Q.m; g.visible = true; const J = t.pts.map((p) => [p[0], -p[1], p[2]]), P = g.geometry.attributes.position.array as Float32Array, N = g.geometry.attributes.normal.array as Int8Array;
     const F = J.slice(0, 7).map((a, k) => { const b = J[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], dy = b[2] - a[2], l = Math.hypot(dx, dz, dy) || 1; return [a[0], a[2], a[1], dx / l, dy / l, dz / l, SEC[k]]; });
-    for (let i = 0; i < this.sec.length; i++) { const f = F[this.sec[i]], x = this.P0[i * 3] - f[6], y = this.P0[i * 3 + 1], z = this.P0[i * 3 + 2], h = Math.hypot(f[3], f[5]), rx = -f[5] / h, rz = f[3] / h; P[i * 3] = f[0] + f[3] * x + rx * z; P[i * 3 + 1] = f[1] + f[4] * x + y; P[i * 3 + 2] = f[2] + f[5] * x + rz * z; const a = this.N0[i * 4], b = this.N0[i * 4 + 1], c = this.N0[i * 4 + 2]; N[i * 4] = f[3] / h * a + rx * c; N[i * 4 + 1] = b; N[i * 4 + 2] = f[5] / h * a + rz * c; }
+    const up = 0.13 + 0.87 * this.wired(t);
+    for (let i = 0; i < this.sec.length; i++) { const f = F[this.sec[i]], x = this.P0[i * 3] - f[6], y = this.pan[i] ? 3.36 + (this.P0[i * 3 + 1] - 3.36) * up : this.P0[i * 3 + 1], z = this.P0[i * 3 + 2], h = Math.hypot(f[3], f[5]), rx = -f[5] / h, rz = f[3] / h; P[i * 3] = f[0] + f[3] * x + rx * z; P[i * 3 + 1] = f[1] + f[4] * x + y; P[i * 3 + 2] = f[2] + f[5] * x + rz * z; const a = this.N0[i * 4], b = this.N0[i * 4 + 1], c = this.N0[i * 4 + 2]; N[i * 4] = f[3] / h * a + rx * c; N[i * 4 + 1] = b; N[i * 4 + 2] = f[5] / h * a + rz * c; }
     g.geometry.attributes.position.needsUpdate = true; g.geometry.attributes.normal.needsUpdate = true;
-    if (this.plates) { const n = this.plates.names.indexOf(this.dest(t)); Q.d.forEach((d, e) => { const a = J[e ? 7 : 0], b = J[e ? 6 : 1], l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x = (a[0] - b[0]) / l, z = (a[1] - b[1]) / l; d.visible = true; d.geometry = this.plates!.geo[Math.max(0, n)]; d.position.set(a[0] - x * 0.2, a[2] + 2.5, a[1] - z * 0.2); d.rotation.set(0, Math.atan2(x, z), 0); }); }
+    if (this.plates) { const n = this.plates.names.indexOf(this.dest(t)); Q.d.forEach((d, e) => { const a = J[e ? 7 : 0], b = J[e ? 6 : 1], l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x = (a[0] - b[0]) / l, z = (a[1] - b[1]) / l; d.visible = true; d.geometry = this.plates!.geo[Math.max(0, n)]; d.position.set(a[0] - x * 1.06, a[2] + 2.56, a[1] - z * 1.06); d.rotation.set(0, Math.atan2(x, z), 0); }); }
   }
 }
 /** Girouettes : la destination, en lettres ambre, aux deux bouts de la rame. */
 function plates(names: string[]): { geo: THREE.BufferGeometry[]; mat: THREE.Material; names: string[] } | null {
   if (typeof document === 'undefined') return null; const c = document.createElement('canvas'), W = 512, Hh = 72; c.width = W; c.height = Hh * names.length; const x = c.getContext('2d')!; x.fillStyle = '#050505'; x.fillRect(0, 0, W, c.height); x.fillStyle = '#ffb23e'; x.textAlign = 'center'; x.textBaseline = 'middle';
   names.forEach((n, i) => { const s = court(n); let f = 50; do x.font = `600 ${f}px Inter,system-ui,sans-serif`; while (x.measureText('T1  ' + s).width > W - 24 && --f > 18); x.fillText('T1  ' + s, W / 2, Hh * i + Hh / 2 + 2); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const mat = new THREE.MeshBasicMaterial({ map: t }); return { names, mat, geo: names.map((_, i) => { const g = new THREE.PlaneGeometry(1.5, 0.21), u = g.attributes.uv as THREE.BufferAttribute; for (let q = 0; q < 4; q++) u.setY(q, 1 - (i + 1 - u.getY(q)) / names.length); return g; }) };
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const mat = new THREE.MeshBasicMaterial({ map: t }); return { names, mat, geo: names.map((_, i) => { const g = new THREE.PlaneGeometry(1.22, 0.2, 10, 1), u = g.attributes.uv as THREE.BufferAttribute, p = g.attributes.position as THREE.BufferAttribute; for (let q = 0; q < p.count; q++) { u.setY(q, 1 - (i + 1 - u.getY(q)) / names.length); const f = 2.44 - 0.57 * p.getY(q); p.setZ(q, f * (Math.pow(1 - Math.pow(Math.abs(p.getX(q)) / 1.31, 2.4), 1 / 2.4) - 1) - 0.57 * p.getY(q)); } return g; }) };
 }
 export const court = (n: string) => n.replace(/ - Luxembourg Airport.*| – Luxembourg Airport.*/, ' – Aéroport');

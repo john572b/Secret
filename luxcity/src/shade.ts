@@ -151,26 +151,71 @@ export const LIMBS = /* glsl */`
 #endif
 `;
 /** Objets instanciés ou mobiles : couleur par sommet, éclairage ambiant lu dans la carte du sol. */
-const TRAMLIT = /* glsl */`
-  if (vKc.a < 0.1 && vTl.y > 1.0 && vTl.y < 2.62 && abs(vTl.z) > 1.0 && abs(vTl.x) < 21.2) {
-    float h = vTl.y, sd = vTl.z > 0.0 ? 0.0 : 61.0, x = vTl.x + sd; vec3 n = normalize(vec3(vTn.x, 0.0, vTn.z)), ax = normalize(cross(vec3(0.0, 1.0, 0.0), n)), V = normalize(vWp - cameraPosition); float dn = max(0.16, abs(dot(V, n)));
-    vec2 k = clamp(vec2(dot(V, ax) * sign(vTl.z), V.y) / dn, -3.0, 3.0);
-    vec2 q = vec2(x, h) + k * 2.4; float L = 0.42; vec3 T = vec3(1.0, 0.88, 0.70);                                          // paroi d'en face, plafond, plancher
-    if (q.y > 2.62) { vec2 c = vec2(x, h) + k * (2.62 - h) / max(0.02, k.y); float d = (2.62 - h) / max(0.02, k.y); L = 0.55 + 1.1 * smoothstep(0.16, 0.10, abs(d - 1.2)); } else if (q.y < 0.42) { L = 0.16; T = vec3(0.7, 0.72, 0.8); }
-    else if (q.y > 1.05 && abs(fract(q.x / 1.25) - 0.5) < 0.44) { L = 0.10 + 0.05 * smoothstep(1.0, 2.6, q.y); T = vec3(0.62, 0.74, 1.0); }
-    for (int j = 1; j >= 0; j--) { float dp = j == 1 ? 1.75 : 0.55; vec2 u = vec2(x, h) + k * dp; float w = 0.86, i = floor(u.x / w) + float(j) * 37.0 + sd, r = fract(sin(i * 91.7) * 4375.5), r2 = fract(sin(i * 47.3) * 2741.3), c = (fract(u.x / w) - 0.5) * w;
-      if (abs(c) < 0.23 && u.y < 1.36 - 0.6 * smoothstep(0.19, 0.24, abs(c))) { L = 0.17 + 0.05 * u.y; T = vec3(0.55, 0.62, 0.75); }
-      if (r > 0.50) { float up = r > 0.80 ? 0.42 : 0.0, cx = c - 0.09 * (r2 - 0.5), y = u.y - up; float hd = length(vec2(cx, (y - 1.50) * 0.82)), sh = 0.20 - 0.13 * smoothstep(1.16, 1.36, y); if (hd < 0.098) { L = 0.36; T = mix(vec3(0.85, 0.58, 0.42), vec3(0.42, 0.27, 0.19), step(0.6, r2)); if (y > 1.53 || r2 < 0.3 && abs(cx) > 0.06) { L = 0.10; T = vec3(0.9, 0.7, 0.5); } } else if (abs(cx) < sh && y < 1.38 && y > 0.3) { L = 0.05 + 0.16 * fract(r2 * 5.0); T = mix(vec3(0.75, 0.78, 0.9), vec3(r2, fract(r2 * 7.0), fract(r2 * 13.0)), 0.45); } } }
-    float frame = max(smoothstep(0.575, 0.6, abs(fract(x / 1.25) - 0.5) * 1.25), 0.0); totalEmissiveRadiance += T * L * (1.0 - frame) * mix(0.05, 1.05, uNight);
+/** Livrée du tram : flancs noirs laqués, carénage argent, nez cerclé, portes à film coloré. Rend couleur, brillance, métal, vitrage et lumière propre. */
+const LIVREE = /* glsl */`
+  float gR = 0.1, gM = 0.0, gG = 0.0, gF = 0.0; vec3 gE = vec3(0.0), gT = vec3(1.0);
+  float ed(float lo, float v) { return clamp((v - lo) / max(fwidth(v), 1e-4) + 0.5, 0.0, 1.0); }
+  float ba(float v, float lo, float hi) { return ed(lo, v) * (1.0 - ed(hi, v)); }
+  float bx(vec2 p, vec2 c, vec2 h, float r) { vec2 q = abs(p - c) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+  vec3 livree() {
+    float x = vTl.x, a = abs(x), h = vTl.y, y = abs(vTl.z), px = max(fwidth(h) + fwidth(a), 1e-4); vec3 S = vec3(0.60, 0.62, 0.635), K = vec3(0.0075, 0.007, 0.0075), c = S; gR = 0.27; gM = 0.55;
+    float u = (h - 0.5) / 2.7, pil = 21.30 - 0.95 * u - 0.80 * u * u * u, ar = (a - 18.95) / 2.15, arch = 2.72 + 0.50 * sqrt(max(0.0, 1.0 - ar * ar)), side = 1.0 - ed(pil, a), B = ed(0.52, h) * (1.0 - ed(arch, h)) * side;
+    c = mix(c, vec3(0.05), (1.0 - ed(0.36, h)));                                                                       // bas de caisse
+    c = mix(c, K, B); float seam = 0.0;
+    if (B > 0.0) {
+      float d = 1.0, dr = 1.0, L = 0.0; vec3 F = vec3(0.10, 0.80, 0.95); float dc = -99.0, wd = 0.62;
+      if (a < 2.9) { d = bx(vec2(a, h), vec2(0.0, 1.66), vec2(0.86, 0.62), 0.06); dc = 1.72; F = vec3(0.10, 0.80, 0.95); d = max(d, 0.02 - a); }
+      else if (a < 9.35) { float w = (a - 3.32) / 1.40, i = floor(w); if (i >= 0.0 && i < 4.0) d = bx(vec2((fract(w) - 0.5) * 1.40, h), vec2(0.0, 1.66), vec2(0.665, 0.62), 0.06); }
+      else if (a < 16.1) { dc = a < 12.7 ? 10.55 : 14.90; F = vec3(0.30, 0.95, 0.12); float w = (a - 11.36) / 1.363, i = floor(w); if (i >= 0.0 && i < 2.0) d = bx(vec2((fract(w) - 0.5) * 1.363, h), vec2(0.0, 1.66), vec2(0.645, 0.62), 0.06); }
+      else { dc = 18.72; wd = 0.66; float w = (a - 16.54) / 0.735, i = floor(w); if (i >= 0.0 && i < 2.0) d = bx(vec2((fract(w) - 0.5) * 0.735, h), vec2(0.0, 1.66), vec2(0.335, 0.62), 0.06); if (a > 19.5) { d = max(bx(vec2(a, h), vec2(20.3, 1.72), vec2(0.68, 0.60), 0.05), a - pil + 0.09); gF = 1.0; } }
+      if (dc > 0.0) { float r = a - dc, l = abs(r); dr = max(l - wd, h - 2.52); vec2 q = vec2(l - wd * 0.5 + 0.015, h); float t = min(bx(q, vec2(0.0, 1.69), vec2(wd * 0.5 - 0.10, 0.70), 0.03), bx(q, vec2(0.0, 0.735), vec2(wd * 0.5 - 0.10, 0.165), 0.03));
+        seam = max(max(1.0 - smoothstep(0.0, 0.012 + px * 0.5, l), (1.0 - smoothstep(0.0, 0.012 + px * 0.5, abs(l - wd))) * step(h, 2.52)), (1.0 - smoothstep(0.0, 0.012 + px * 0.5, abs(h - 2.52))) * step(l, wd));
+        float g = 1.0 - ed(0.0, t); gG = g; gT = mix(vec3(1.0), F, g); c = mix(c, F * 0.10, g);
+        float hd = 1.0 - ed(0.042, length(vec2(l - 0.075, h - 1.28))); c = mix(c, r > 0.0 ? vec3(0.75, 0.55, 0.02) : vec3(0.55, 0.02, 0.02), hd); gE += hd * (r > 0.0 ? vec3(0.9, 0.6, 0.02) : vec3(0.5, 0.0, 0.0)) * 0.5; }
+      float g = 1.0 - ed(0.0, d); gG = max(gG, g); float rim = (1.0 - g) * (1.0 - ed(0.028, d)); c = mix(c, vec3(0.05), rim); c = mix(c, vec3(0.004), g); c = mix(c, vec3(0.0), seam);
+      float pan = min(abs(h - 0.99), min(abs(a - 19.46), abs(h - 2.60))); c = mix(c, vec3(0.0), (1.0 - smoothstep(0.0, 0.006 + px * 0.4, pan)) * (1.0 - gG) * 0.9); gR = mix(gR, 0.07, B); gM = mix(gM, 0.0, B);
+    }
+    float sw = 0.0; if (a > 9.35 && a < 16.1) sw = max(ba(a, 9.93, 11.17), ba(a, 14.28, 15.52)); else if (a < 2.9) sw = ba(a, 1.10, 2.34); else if (a > 16.1) sw = ba(a, 18.06, 19.38);
+    float jaune = sw * ba(h, 0.425, 0.475); c = mix(c, vec3(0.80, 0.55, 0.015), jaune); gM *= 1.0 - jaune;                     // seuil des portes
+    if (a > 19.0) {
+      float ws = h > 2.62 ? 0.94 * sqrt(max(0.0, 1.0 - pow((h - 2.62) / 0.90, 2.0))) : 0.94 - 0.06 * (2.62 - h) / 1.5, f = (1.0 - ed(ws, y)) * ed(1.10, h) * ed(20.15, a);      // pare-brise, sous un capot noir
+      float cab = (1.0 - ed(0.0, max(max(ws + 0.10 - y, pil + 0.17 - a), max(1.14 - h, h - 2.86)))) * step(19.8, a);
+      c = mix(c, vec3(0.004), max(f, cab)); gR = mix(gR, 0.05, max(f, cab)); gM = mix(gM, 0.0, max(f, cab)); gG = max(gG, max(cab, f * (1.0 - ed(2.80, h)))); if (max(f, cab) > 0.5) gF = 2.0;
+      float low = (1.0 - ed(0.66 + 0.05 * (h - 0.4), y)) * ba(h, 0.56, 1.085) * ed(21.6, a); c = mix(c, K, low); gR = mix(gR, 0.06, low); gM = mix(gM, 0.0, low);
+      float li = y - 0.50 - 0.05 * smoothstep(0.78, 0.86, h), tr = max(1.0 - smoothstep(0.011, 0.013 + px, abs(li)), (1.0 - smoothstep(0.011, 0.013 + px, abs(li + 0.07))) * step(h, 0.92)) * ba(h, 0.64, 1.03) * low; vec3 lc = x > 0.0 ? vec3(1.0, 0.96, 0.88) : vec3(1.0, 0.03, 0.02); c = mix(c, lc, tr); gE += tr * lc * (x > 0.0 ? 9.0 : 3.5);   // feux en traits de lumière
+      float jt = (1.0 - smoothstep(0.0, 0.006 + px * 0.4, abs(h - 0.58))) * step(y, 1.0) * step(21.9, a); c *= 1.0 - 0.7 * jt;
+    }
+    return c;
   }`;
+/** Intérieur de la rame vu par les vitres : plafonniers, sièges, voyageurs, et le poste de conduite. */
+const TRAMLIT = /* glsl */`
+  if (vKm.w > 0.75) { metalnessFactor = gM; totalEmissiveRadiance += gE;
+   if (gG > 0.01) {
+    float h = vTl.y, sd = vTl.z > 0.0 ? 0.0 : 61.0, x = vTl.x + sd; vec3 n = normalize(vec3(vTn.x, 0.0, vTn.z)), ax = normalize(cross(vec3(0.0, 1.0, 0.0), n)), V = normalize(vWp - cameraPosition); float dn = max(0.16, abs(dot(V, n))); vec3 T = vec3(1.0, 0.90, 0.76); float L = 0.30 - 0.05 * h;
+    if (gF > 1.5) {                                                                                                   // poste de conduite
+      vec2 k = clamp(vec2(dot(V, ax), V.y) / dn, -3.0, 3.0), p = vec2(-vTl.z * sign(vTl.x), h), q = p + k * 2.2; L = 0.035 + 0.16 * step(abs(q.x), 0.40) * step(q.y, 2.30) * step(1.15, q.y) * (0.6 + 0.4 * step(0.05, abs(q.x))); if (q.y > 2.6) L = 0.05; if (abs(q.x) > 0.95) L = 0.02;
+      vec2 e = p + k * 1.1; float hd = length(vec2(e.x, (e.y - 1.86) * 0.82)), bd = abs(e.x) - 0.22 + 0.13 * smoothstep(1.62, 1.76, e.y); if (abs(e.x) < 0.24 && e.y < 1.74) { L = 0.05; T = vec3(0.5, 0.55, 0.65); } if (vTl.x > 0.0) { if (hd < 0.10) { L = 0.12; T = vec3(0.80, 0.52, 0.38); if (e.y > 1.90) L = 0.04; } else if (bd < 0.0 && e.y < 1.75) { L = 0.06; T = vec3(0.35, 0.45, 0.8); } }
+      vec2 d = p + k * 0.35; if (d.y < 1.24 + 0.05 * cos(d.x * 3.0)) { L = 0.025; T = vec3(1.0); } else if (d.y < 1.34 && abs(d.x - 0.2) < 0.13) { L = 0.5; T = vec3(0.35, 0.6, 1.0); }
+      totalEmissiveRadiance += T * L * gG * mix(0.4, 0.8, uNight);
+    } else {
+    vec2 k = clamp(vec2(dot(V, ax) * sign(vTl.z), V.y) / dn, -3.0, 3.0);
+    vec2 q = vec2(x, h) + k * 2.4;                                                                                    // paroi d'en face, plafond, plancher
+    if (q.y > 2.62) { vec2 c = vec2(x, h) + k * (2.62 - h) / max(0.02, k.y); float d = (2.62 - h) / max(0.02, k.y); L = 0.55 + 1.1 * smoothstep(0.16, 0.10, abs(d - 1.2)); } else if (q.y < 0.42) { L = 0.16; T = vec3(0.7, 0.72, 0.8); }
+    else if (q.y > 1.05 && q.y < 2.28 && abs(fract(q.x / 1.40) - 0.5) < 0.47) { L = 0.10 + 0.05 * smoothstep(1.0, 2.6, q.y); T = vec3(0.62, 0.74, 1.0); }
+    vec2 m = vec2(x, h) + k * 1.2; if (abs(fract(m.x / 1.7) - 0.5) < 0.0105 || abs(m.y - 2.12) < 0.018) { L = 0.75; T = vec3(0.95, 0.95, 0.9); }                  // barres d'appui
+    for (int j = 1; j >= 0; j--) { float dp = j == 1 ? 1.75 : 0.55; vec2 u = vec2(x, h) + k * dp; float w = 0.86, i = floor(u.x / w) + float(j) * 37.0 + sd, r = fract(sin(i * 91.7) * 4375.5), r2 = fract(sin(i * 47.3) * 2741.3), c = (fract(u.x / w) - 0.5) * w;
+      if (abs(c) < 0.23 && u.y < 1.36 - 0.6 * smoothstep(0.19, 0.24, abs(c))) { L = 0.17 + 0.12 * u.y; T = vec3(0.16, 0.50, 0.85); if (u.y > 1.27) T = vec3(0.7, 0.8, 0.9); }
+      if (r > 0.50) { float up = r > 0.80 ? 0.42 : 0.0, cx = c - 0.09 * (r2 - 0.5), y = u.y - up; float hd = length(vec2(cx, (y - 1.50) * 0.82)), sh = 0.20 - 0.13 * smoothstep(1.16, 1.36, y); if (hd < 0.098) { L = 0.36; T = mix(vec3(0.85, 0.58, 0.42), vec3(0.42, 0.27, 0.19), step(0.6, r2)); if (y > 1.53 || r2 < 0.3 && abs(cx) > 0.06) { L = 0.10; T = vec3(0.9, 0.7, 0.5); } } else if (abs(cx) < sh && y < 1.38 && y > 0.3) { L = 0.05 + 0.16 * fract(r2 * 5.0); T = mix(vec3(0.75, 0.78, 0.9), vec3(r2, fract(r2 * 7.0), fract(r2 * 13.0)), 0.45); } } }
+    if (gF > 0.5) L *= 0.25; totalEmissiveRadiance += (T * gT * gT * L * (gT.g < 0.99 ? 1.25 : 1.0) + 0.035 * (vec3(1.0) - step(vec3(0.99), gT)) * gT) * gG * mix(0.26, 1.0, uNight); }
+   } }`;
 /** `tram` : vitres éclairées de l'intérieur, dessinées d'après la position dans la rame (attribut `tl` : long, hauteur, côté). */
 export function kitMaterial(paint = true, tram = false): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: paint ? 1 : 0, clearcoatRoughness: 0.04 });
   return register(m, `kit${+paint}${+tram}`, {
     vPars: (tram ? 'attribute vec3 tl; varying vec3 vTl, vTn;\n' : '') + 'attribute vec4 kc; attribute vec4 km; varying vec4 vKc, vKm; varying vec3 vIc;\n#ifdef USE_INSTANCING\n attribute vec4 iCol;\n#endif\nuniform vec4 uPaint;',
     vMain: '#include <beginnormal_vertex>\nvec3 P0 = position; ' + (tram ? 'vTl = tl; vTn = normal; ' : '') + 'vKc = vec4(pow(kc.rgb, vec3(2.2)), kc.a); vKm = km;\n#ifdef USE_INSTANCING\n vIc = iCol.rgb;\n#else\n vIc = uPaint.rgb;\n#endif\n' + LIMBS,
-    fPars: (tram ? 'varying vec3 vTl, vTn;\n' : '') + 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
-    rough: 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk * mix(1.0, 2.2, uNight) : mix(1.0, 1.6, uNight)); ${tram ? TRAMLIT : ''}`,
+    fPars: (tram ? 'varying vec3 vTl, vTn;\n' + LIVREE : '') + 'varying vec4 vKc, vKm; varying vec3 vIc; uniform float uBrk, uCab;', color: `diffuseColor.rgb = mix(vKc.rgb, vIc, step(0.5, vKm.z)); ${tram ? 'if (vKm.w > 0.75) diffuseColor.rgb = livree();' : ''} { vec4 gb = groundBake(vWp); bakedSun = mix(1.0, smoothstep(0.15, 0.85, gb.a), smoothstep(uFar * 0.72, uFar * 0.95, length(vViewPosition))); }`,
+    rough: tram ? 'roughnessFactor = vKm.w > 0.75 ? gR : clamp(vKc.a, 0.04, 1.0);' : 'roughnessFactor = clamp(vKc.a, 0.04, 1.0);', emissive: `metalnessFactor = vKm.x; totalEmissiveRadiance += diffuseColor.rgb * uCab * step(vKm.z, 0.5) * step(vKm.x, 0.5) * step(vKc.a, 0.95) * step(0.12, vKc.a); totalEmissiveRadiance += diffuseColor.rgb * vKm.y * 14.0 * (vKm.y > 0.04 && vKm.y < 0.1 ? uBrk * mix(1.0, 2.2, uNight) : mix(1.0, 1.6, uNight)); ${tram ? TRAMLIT : ''}`,
     phys: paint ? '#ifdef USE_CLEARCOAT\n material.clearcoat *= max(step(0.5, vKm.z), 0.6 * smoothstep(0.42, 0.25, vKc.a));\n#endif' : '',
   }, { uPaint: { value: new THREE.Vector4(0.052, 0.056, 0.063, 1) }, uBrk: { value: 1 }, uCab: { value: 0 } });
 }

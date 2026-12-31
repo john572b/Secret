@@ -4,6 +4,7 @@ from icones import vides
 import numpy as np, json, gzip, os, sys, pickle, cv2, shapely
 from shapely.geometry import box, LineString
 from common import *
+from scipy.ndimage import grey_closing
 CH, I0, J0, GW, GH = 100.0, -17, -39, 94, 89; LX, LY = GX0 - OX, GY0 - OY; PK = D0 + 'pack/'; os.makedirs(PK, exist_ok=True)      # carré (i, j) : coin sud-ouest local (LX + 100 i, LY + 100 j)
 enc = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - .055)
 def planes(a):
@@ -59,9 +60,9 @@ def secteur():
 NAMES = dict(c=['Pont Adolphe', 'Viaduc'], glacis=['Pont Grande-Duchesse Charlotte'], stade=["Route d'Esch"], hollerich=['Rue Jean-Baptiste Merkels'])
 def ligne(S):
     """Trajet des rames en trois dimensions, calculé par s17_profil.py ; le terrain est calé dessus."""
-    out = []
+    out = []; el = shapely.union_all([LineString(p) for i, p, t, _ in pickle.load(open(D0 + 'osm_all.pkl', 'rb'))[1] if t.get('railway') == 'tram' and t.get('electrified') == 'contact_line' and len(p) > 1]).buffer(1.5); shapely.prepare(el)
     for t in pickle.load(open(D0 + 'tramz.pkl', 'rb')):
-        P, z, s = t['P'] - (OX, OY), t['z'], t['s']; g = np.diff(z) / np.diff(s); q = int(np.argmax(np.abs(g))); print('tram', round(float(s[-1])), 'm,', len(t['stops']), 'arrêts, en tunnel', int((t['K'] == 2).sum()), 'points, pente max', round(100 * float(g[q]), 1), '% à', int(s[q])); out.append(dict(p=np.c_[P, z].round(2).reshape(-1).tolist(), stops=t['stops']))
+        P, z, s = t['P'] - (OX, OY), t['z'], t['s']; g = np.diff(z) / np.diff(s); q = int(np.argmax(np.abs(g))); print('tram', round(float(s[-1])), 'm,', len(t['stops']), 'arrêts, en tunnel', int((t['K'] == 2).sum()), 'points, pente max', round(100 * float(g[q]), 1), '% à', int(s[q])); w = shapely.contains_xy(el, *t['P'].T); w = np.r_[0, grey_closing(w.astype(int), 41), 0]; d = np.diff(w.astype(int)); wire = [[round(float(s[a]), 1), round(float(s[b - 1]), 1)] for a, b in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]) if s[b - 1] - s[a] > 40]; print('caténaire', wire); out.append(dict(wire=wire, p=np.c_[P, z].round(2).reshape(-1).tolist(), stops=t['stops']))
     return out
 def nav(S):
     """Voies de garage des rames courtes, en trois dimensions : altitude de la voie principale là où elles la suivent, sinon du sol."""
@@ -148,4 +149,4 @@ def reunion(OUT):
         im[v * M:v * M + M, u * M:u * M + M] = t
     cv2.imwrite(f'{OUT}/plan.jpg', im, [cv2.IMWRITE_JPEG_QUALITY, 85]); open(f'{OUT}/monde.bin', 'wb').write(gz(json.dumps(IDX, separators=(',', ':')).encode()))
     print(len(CKS), 'tuiles', flush.n, 'lots', round(flush.t / 1e6, 1), 'Mo', len(cells), 'carrés', len(net), 'rues', len(W), 'murs', sum(m['n'] for c in CKS for m in c['m']), 'sommets', {f: os.path.getsize(f'{OUT}/{f}') // 1024 for f in ('monde.bin', 'sol_jour.webp', 'sol_nuit.webp', 'sol_nuit_a.webp', 'relief.bin', 'surf.png', 'plan.jpg', 'walls.bin', 'trees.bin', 'props.bin')})
-secteur() if sys.argv[1] == 'secteur' else reunion(sys.argv[2])
+if __name__ == '__main__': secteur() if sys.argv[1] == 'secteur' else reunion(sys.argv[2])

@@ -69,30 +69,7 @@ for k in range(4): G.box([-.19 + k * .125, 0, .43], [.05, 0, 0], [0, .9, 0], [0,
 for k in range(3): G.box([-.27 - k * .035, 0, .56 + k * .12], [.016, 0, 0], [0, .9, 0], [0, 0, .09], L['ashlar'], WD, .6)
 for y in (-.7, .7): G.box([-.03, y, 0], [.2, 0, 0], [0, .03, 0], [0, 0, .43], L['metal'], IR, .5); G.box([-.3, y, .4], [.02, 0, 0], [0, .03, 0], [0, 0, .5], L['metal'], IR, .5)
 geo('bench', G)
-# --- tram : sept caisses, livrée claire à bandeau vitré, inspiré des rames urbaines de la ville
-def tram():
-    G = Geo(); GL = []; W, HT = 1.325, 3.35; prof = [(1.18, .28), (1.30, .42), (1.325, .95), (1.325, 1.02), (1.29, 2.55), (1.26, 2.75), (1.05, 3.12), (.62, 3.30), (0, 3.34)]; WH, DK, BL = srgb('#dfe3e4'), srgb('#0d0f12'), srgb('#16181c')
-    def ring(x, sx, sz, dx=0): return [np.array([x + dx * (z / 3.3), y * sx, .28 + (z - .28) * sz]) for y, z in prof] + [np.array([x + dx * (z / 3.3), -y * sx, .28 + (z - .28) * sz]) for y, z in prof[-2::-1]]
-    Ls = [(-22.6, -16.4), (-15.9, -9.6), (-9.1, -2.9), (-2.4, 2.4 + .5), (3.4, 9.6), (10.1, 16.0), (16.4, 22.6)]
-    for q, (a, b) in enumerate(Ls):
-        st = [(a, 1, 1), (b, 1, 1)]
-        if q == 0: st = [(a, .62, .72), (a + .5, .84, .90), (a + 1.3, .96, .985), (a + 2.4, 1, 1), (b, 1, 1)]
-        if q == 6: st = [(a, 1, 1), (b - 2.4, 1, 1), (b - 1.3, .96, .985), (b - .5, .84, .90), (b, .62, .72)]
-        rs = [ring(x, s, z) for x, s, z in st]; n = len(rs[0])
-        for u in range(len(rs) - 1):
-            for k in range(n - 1):
-                z = (rs[u][k][2] + rs[u][k + 1][2]) / 2; nose = (q == 0 and u < 2) or (q == 6 and u > 1); band = 1.02 < z < 2.6; col, ro = (DK, .06) if band else ((BL, .3) if z < .4 or z > 3.05 else (WH, .28)); G.quad(rs[u][k], rs[u][k + 1], rs[u + 1][k + 1], rs[u + 1][k], L['ashlar'], col, None, ro)
-        for r_, sgn in ((rs[0], 1), (rs[-1], -1)): c = np.mean(r_, 0); [G.add([c, r_[k], r_[(k + 1) % n]], [-sgn, 0, 0], [(0, 0)] * 3, L['ashlar'], DK if q in (0, 6) and (r_ is (rs[0] if q == 0 else rs[-1])) else BL, [0, 1, 2], .12) for k in range(n)]
-        if q in (1, 3, 5): G.box([(a + b) / 2, 0, 3.28], [2.1, 0, 0], [0, .85, 0], [0, 0, .34], L['metal'], srgb('#b9bdc0'), .4)
-        for sg in (-1, 1):
-            for x in np.arange(a + 1.1, b - .8, 2.5) if q % 2 == 0 else [(a + b) / 2]: G.box([x, sg * 1.322, .36], [.012, 0, 0], [0, .012, 0], [0, 0, 2.3], L['metal'], BL, .4)
-        if q < 6: G.box([b + .25, 0, .4], [.27, 0, 0], [0, 1.16, 0], [0, 0, 2.75], L['ashlar'], srgb('#1b1c1e'), .8)
-        if q % 2 == 0: G.box([(a + b) / 2, 0, .06], [1.5, 0, 0], [0, 1.1, 0], [0, 0, .4], L['ashlar'], srgb('#121315'), .7)
-    for e in (-1, 1):
-        for y in (-.62, .62): G.box([e * 22.52, y, .92], [.08, 0, 0], [0, .16, 0], [0, 0, .1], L['paint'], srgb('#fff4dc'), .1)
-    for e in (-1, 1): G.box([e * 22.62, 0, .80], [.05, 0, 0], [0, .52, 0], [0, 0, .035], L['paint'], srgb('#fff4dc'), .1); G.box([e * 22.60, 0, .30], [.05, 0, 0], [0, .72, 0], [0, 0, .42], L['ashlar'], WH, .28); G.box([e * 22.58, 0, 2.02], [.05, 0, 0], [0, .40, 0], [0, 0, .13], L['paint'], srgb('#ffb347'), .1)
-    return G
-G = tram(); m = G.merged(); i = m['I']; e = np.where(m['M'] == L['paint'], .5, 0.); put('tram', m['P'][i], m['N'][i], np.c_[m['C'][:, :3], m['C'][:, 3], np.where(m['M'] == L['metal'], .7, 0), e, 0 * e, 0 * e][i])
+from rame import rame; put('tram', *rame())
 B = bytearray(); J = {}
 from s8_planes import planes
 for k, (u, i) in K.items(): o = len(B); B += planes(u); p = len(B); d = i.astype('i8').copy(); d[1:] -= i[:-1]; B += planes(((d << 1) ^ (d >> 63)).astype('u4')[:, None]); J[k] = dict(n=len(u), i=len(i), v=o, x=p)
