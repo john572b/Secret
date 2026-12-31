@@ -10,6 +10,8 @@ export interface Spec {
   torque: [number, number][]; gears: number[]; final: number; redline: number; cd: number; brake: number; driveFront: number; mu: number; steerMax: number;
   /** Freinage par récupération au lever de pied (N). */
   regen: number; /** Puissance maximale (kW). */ kw: number;
+  /** Voitures thermiques : régime tenu au décollage, durée d'un passage de rapport (s), vitesse maximale (m/s), appui (m², coefficient × surface), part de l'adhérence utilisable en long, surcroît d'adhérence arrière (moteur en position centrale ou arrière, pneus plus larges). */
+  launch?: number; shift?: number; vmax?: number; lift?: number; trac?: number; rear?: number;
 }
 /** MINI John Cooper Works Aceman, préparée pour le jeu : 285 kW et 470 N·m sur les quatre roues (de série : 190 kW, 350 N·m, traction avant). Rapport de réduction, masse en charge et Cx estimés. */
 export const CAR: Spec = { name: 'MINI John Cooper Works Aceman', mass: 1820, wheelbase: 2.606, track: 1.54, cgH: 0.5, len: 4.079, width: 1.754, height: 1.514, radius: 0.331, torque: [[0, 470], [5800, 470], [6500, 419], [7500, 363], [8500, 320], [10000, 272], [12000, 227], [14000, 194], [15600, 174], [16000, 0]], gears: [8.9], final: 1, redline: 15600, kw: 285, cd: 0.31, brake: 23500, driveFront: 0.5, mu: 1.18, steerMax: 0.62, regen: 2900 };
@@ -83,19 +85,20 @@ export class Vehicle {
     // chaîne cinématique
     const ratio = inp.reverse ? -S.gears[0] * S.final : S.gears[this.gear - 1] * S.final;
     let ws = 0; for (const h of this.wheels) ws += h.spin * (h.sz < 0 ? S.driveFront : 1 - S.driveFront) / 2;
-    const rpmW = Math.abs(ws * ratio) * 9.549;
+    const rpmR = Math.abs(ws * ratio) * 9.549, rpmW = Math.max(rpmR, S.launch ? 850 + (S.launch - 850) * inp.throttle : 0);
     this.rpm += (rpmW - this.rpm) * Math.min(1, dt * 14);
     if (this.shift > 0) this.shift -= dt;
     else if (!inp.reverse) {
       const up = S.redline * (0.55 + 0.4 * inp.throttle), dn = S.redline * (0.24 + 0.24 * inp.throttle);
-      if (rpmW > up && this.gear < S.gears.length) { this.gear++; this.shift = 0.22; } else if (this.gear > 1 && rpmW < dn && rpmW * S.gears[this.gear - 2] / S.gears[this.gear - 1] < up * 0.92) { this.gear--; this.shift = 0.15; }
+      if (rpmW > up && this.gear < S.gears.length) { this.gear++; this.shift = S.shift ?? 0.22; } else if (this.gear > 1 && rpmW < dn && rpmW * S.gears[this.gear - 2] / S.gears[this.gear - 1] < up * 0.92) { this.gear--; this.shift = S.shift ?? 0.15; }
     }
     let tq = 0;
     for (let i = 1; i < S.torque.length; i++) {
       const [r0, t0] = S.torque[i - 1], [r1, t1] = S.torque[i];
       if (this.rpm <= r1 || i === S.torque.length - 1) { tq = t0 + (t1 - t0) * Math.max(0, Math.min(1.2, (this.rpm - r0) / (r1 - r0))); break; }
     }
-    if (this.rpm > S.redline || (inp.reverse && this.rpm > 2400)) tq = 0;
+    if (this.rpm > S.redline || (inp.reverse && (S.launch ? Math.abs(vf) > 9 : this.rpm > 2400))) tq = 0;
+    if (S.vmax && vf > S.vmax - 0.3) tq *= Math.max(0, S.vmax + 0.7 - vf);
     const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88;
     const engBrk = inp.throttle > 0.02 ? 0 : S.regen * S.radius * Math.min(1, Math.abs(vf) / 3);          // couple de récupération aux roues motrices
     this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / S.kw : -engBrk / S.radius * Math.abs(vf) / (S.kw * 1e3);
@@ -111,6 +114,7 @@ export class Vehicle {
     };
     this.onRoad = false; this.lost = true;
     let ground = 0;
+    const aero = 0.15 * (S.lift ?? 0) * sp * sp, trac = S.trac ?? 0.86;   // appui aérodynamique par roue (N)
     const top = this.rest + S.radius - S.cgH - SAG;            // point d'ancrage au-dessus du centre
     const comp0 = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
@@ -159,7 +163,8 @@ export class Vehicle {
       // freinage borné par la force qui immobilise la roue sur ce pas : arrêt net, sans oscillation
       const stop = Math.abs(vl) * m / 4 / dt * 0.8;
       let fl = drive - Math.sign(vl) * Math.min(brk, stop);
-      const cap = mu * N;
+      const cap = mu * (N + aero) * (front ? 1 : S.rear ?? 1);
+      if (S.trac && fl > cap * trac) fl = cap * trac;                       // antipatinage
       const sa = Math.atan2(vs, Math.max(1.2, Math.abs(vl)));
       const x = sa * 11;                                                    // courbe de Pacejka simplifiée
       let ft = -Math.sin(1.45 * Math.atan(x)) * cap;
@@ -170,7 +175,7 @@ export class Vehicle {
       let slip = tot > cap ? tot / cap - 1 : 0;
       if (tot > cap) {
         // l'ellipse d'adhérence privilégie le guidage (antiblocage et antipatinage légers)
-        const fl2 = Math.max(-cap * 0.86, Math.min(cap * 0.86, fl));
+        const fl2 = Math.max(-cap * 0.86, Math.min(cap * trac, fl));
         const rest = Math.sqrt(Math.max(0, cap * cap - fl2 * fl2));
         fl = fl2; ft = Math.max(-rest, Math.min(rest, ft));
       }

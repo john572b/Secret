@@ -15,13 +15,15 @@ def ell(cx, cy, rx, ry, n=22, rot=0.): a = np.arange(n) / n * 2 * np.pi; c, s = 
 def band(P, w): return list(np.asarray(LineString(P).buffer(w / 2, cap_style='flat', join_style='mitre').exterior.coords)[:-1])
 def coque(c):
     """Surface implicite générique : caisse (capot, ailes, flancs, bouts) unie au pavillon."""
-    ZC, ZF, AF, W, PR, XF, XR, RC, YB = (S1(*c[k]) for k in ('ZC', 'ZF', 'AF', 'W', 'PR', 'XF', 'XR', 'RC', 'YB')); RS = S1(*c['RS']) if 'RS' in c else RC; ZB = S1(*c.get('ZB', [(-1.2, .13), (4, .13)])); cf, cr, rc, rs, rg, rj, tum, zb, cw, cwr, cro = (c.get(k, v) for k, v in dict(cf=.26, cr=.16, rc=.12, rs=.09, rg=.07, rj=.03, tum=.42, zb=.9, cw=.35, cwr=.15, cro=.06).items()); s0, s1 = c.get('mid', (1.1, 1.9)); b0, b1 = c.get('bute', (.35, .6))
+    ZC, ZF, AF, W, PR, XF, XR, RC, YB = (S1(*c[k]) for k in ('ZC', 'ZF', 'AF', 'W', 'PR', 'XF', 'XR', 'RC', 'YB')); 
+    if 'rj_' in c: p, q = c['RC'][0], c['RC'][1]; k = (q[1] - p[1]) / (q[0] - p[0]); RC = S1((p[0] - .7, p[1] - .7 * k), *c['RC'])
+    RS = S1(*c['RS']) if 'RS' in c else RC; ZB = S1(*c.get('ZB', [(-1.2, .13), (4, .13)])); cf, cr, rc, rs, rg, rj, tum, zb, cw, cwr, cro = (c.get(k, v) for k, v in dict(cf=.26, cr=.16, rc=.12, rs=.09, rg=.07, rj=.03, tum=.42, zb=.9, cw=.35, cwr=.15, cro=.06).items()); s0, s1 = c.get('mid', (1.1, 1.9)); b0, b1 = c.get('bute', (.35, .6))
     def Yg(s, z): return YB(s) - tum * np.maximum(z - zb, -.03)
     def F(x, s, z):
         a = np.abs(x); af = AF(s); t = st(.2, 1, a / af); zt = ZC(s) + (ZF(s) - ZC(s)) * t - .9 * np.maximum(a - af, 0) ** 2 - .02 * (1 - t) * (a / af) ** 2; sl = np.sqrt(1 + (ZF.d(s) * t + ZC.d(s) * (1 - t)) ** 2)
         lo = smax(smax(a - W(s) - PR(z), smax((XF(z) + cf * a * a - s) / np.sqrt(1 + np.minimum(XF.d(z) ** 2, 9)), (s - XR(z) + cr * a * a) / np.sqrt(1 + np.minimum(XR.d(z) ** 2, 9)), .05), rc), (z - zt) / sl, rs); lo = smax(lo, ZB(s) - z, .05)
         s2 = s - cw * a * a * st(s1, s0, s) + cwr * a * a * st(s0, s1, s); k = st(b0, b1, a); rl = RC(s2) * (1 - k) + RS(s2) * k; sl = np.sqrt(1 + (RC.d(s2) * (1 - k) + RS.d(s2) * k) ** 2)
-        g = smax((a - Yg(s, z)) * .92, (z - rl + cro * a * a) / sl, rg); g = np.maximum(np.maximum(g, c.get('zg', .7) - z), np.maximum(c['RC'][0][0] + .02 + cw * a * a - s, s - min(c['RC'][-1][0], c['tail'] - .08))); r = smin(lo, g, rj); return c['plus'](a, s, z, r) if 'plus' in c else r
+        g = smax((a - Yg(s, z)) * .92, (z - rl + cro * a * a) / sl, rg); g = np.maximum(np.maximum(g, c.get('zg', .7) - z), np.maximum(c['RC'][0][0] - (.62 if 'rj_' in c else 0) + .02 + cw * a * a - s, s - min(c['RC'][-1][0], c['tail'] - .08))); r = smin(lo, g, rj); return c['plus'](a, s, z, r) if 'plus' in c else r
     F.Yg = Yg; F.W = W; F.top = lambda s: ZC(s); return F
 def champ(c, F, ft, P, signe=False):
     v, poly = ft['v'], ft['f']; poly = (lambda u, w: ft['f'](u, w, True)) if signe else poly; x, s, z = P.T; a = np.abs(x); far = np.ones(len(P))
@@ -93,8 +95,8 @@ def retro(c, o, d=(.10, .055, .06), mat='paint', pied='gloss', near=True):
 def pose(F, z, n, x=.2, zd=.05):
     """Avancée maximale de la carrosserie à la hauteur z (n = -1 avant, +1 arrière)."""
     s = np.arange(-1.6, 0, .004) if n < 0 else np.arange(5.2, 2.2, -.004); return max((s[np.argmax(F(np.full(len(s), a), s, np.full(len(s), z + d)) < 0)] * n for a in (0., x) for d in (-zd, 0, zd))) * n + n * .006
-def immat(F, z0, z1, near=True, txt=None):
-    y0, y1 = pose(F, z0, -1), pose(F, z1, 1)
+def immat(F, z0, z1, near=True, txt=None, av=0.):
+    y0, y1 = pose(F, z0, -1), pose(F, z1, 1); y0 = y0 if y0 is None else y0 - av
     for y, z, n in ((y0, z0, -1), (y1, z1, 1)):
         if y is None: continue
         f = lambda u, v, d=0.: (u * -n, y + n * d, z + v); q = shapely.box
