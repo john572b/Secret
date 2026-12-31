@@ -18,10 +18,12 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 ## Comment l'image est faite
 
 - **Géométrie** : bâtiments officiels LOD 2.2 habillés de vraies fenêtres en creux, corniches, lucarnes et vitrines avec intérieurs en parallaxe. Ponts et monuments modélisés à part.
+- **Façades** (`pipeline/familles.py`, `s2_buildings.py`, `src/windows.ts`) : l'usage OpenStreetMap, la hauteur, la surface et la mitoyenneté choisissent une famille d'architecture : maison de ville, immeuble Belle Époque à bow-window, résidence récente, immeuble des années 60-70, bureaux en pierre, en brique, à bandeaux ou vitrés, halle, pavillon, garages. La teinte des toits vient de la photo aérienne officielle.
 - **Lumière** : la lumière indirecte et l'ombre lointaine du soleil sont précalculées par lancer de rayons (`pipeline/s5_bake.py`). Le soleil proche utilise des ombres dynamiques en cascade.
 - **Nuit** (`src/night.ts`) : environ 7 000 lampadaires éclairent chaque pixel, avec leurs ombres précalculées (`s5_bake.py nuit`). Fenêtres allumées par logement, phares, pluie et parapluies.
 - **Sol mouillé** : film d'eau et flaques, reflets par lancer de rayons dans l'image (`WetPass`).
 - **Tram** (`pipeline/s15_tram.py`, `circuit.py`, `s3_tram.py`, `src/tram.ts`) : tracé, 24 arrêts, quais, voies en herbe et sections sans caténaire relevés dans OpenStreetMap. Horaire de journée d'après Mobilitéit et Luxtram : une rame toutes les 8 min sur toute la ligne et une rame courte entre deux de Luxexpo à Lycée Bouneweg, soit 4 min au centre. Les rames courtes font demi-tour par les vraies voies de garage de ces deux arrêts. Les temps de parcours viennent de la conduite simulée : ils ne sont pas publiés.
+- **Rame** (`pipeline/rame.py`, `LIVREE` dans `src/shade.ts`) : forme, livrée noire et argent, portes à film coloré et feux en traits de lumière d'après des photos de la vraie (CAF Urbos). Le pantographe se replie sur le tronçon sans caténaire.
 - **Sols** (`pipeline/sols.py`, `parkings.py`) : pelouses, champs et surfaces construites d'après la carte officielle d'occupation du sol 2024. Hors rues et parkings d'OpenStreetMap, le revêtement exact (asphalte ou dalles) est déduit des voies de service et de l'usage du terrain. Les chantiers sont remplacés par des pelouses et leurs fouilles comblées. Places de parking peintes le long des allées relevées.
 - **Profil des voies** (`pipeline/s17_profil.py`, `s1_profil.py`) : 8 % de pente au plus ; le terrain est calé dessus au bout des ponts récents.
 - **Ponts** (`pipeline/s16_ouvrages.py`) : 34 ouvrages routiers, ferroviaires, piétons et du tram, droits ou courbes, à l'altitude lue dans le relevé laser de 2024. Trois ponts plus récents ou mal vus par le laser ont un profil estimé entre leurs deux bouts.
@@ -53,7 +55,7 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 
 - Quatre ambiances fixes, sans cycle jour/nuit continu : la lumière de chacune est précalculée.
 - Les reflets au sol ne montrent que ce qui est visible à l'image.
-- Fenêtres, teintes de façades, enseignes et intérieurs sont imaginés (voir `SOURCES.md`).
+- Style, fenêtres, balcons, teintes de façades, enseignes et intérieurs des immeubles ordinaires sont imaginés (voir `SOURCES.md`).
 - Au-delà de 500 m de la ligne, les rues s'arrêtent à des barrières de chantier : la zone n'est pas toute la ville.
 - Le Pont Rouge, l'aérogare et la gare centrale sont des dessins approchés ; leur volume officiel est respecté. Sur les monuments, le rythme des panneaux, les vitrines et l'image de l'écran géant sont imaginés. Les autoroutes sont un décor, sans accès ni circulation.
 - L'itinéraire bleu du plan emprunte 42 m de rues à contresens à l'aller, aucun au retour.
