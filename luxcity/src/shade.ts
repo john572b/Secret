@@ -113,7 +113,7 @@ export function worldMaterial(ground: boolean, decal = false): THREE.MeshStandar
     vMain: 'vec3 objectNormal = nl.xyz; vec3 P0 = position; vGy = 0.0; vT = tuv / 256.0; vC = vec4(pow(col.rgb, vec3(2.2)), col.a * 1.992); vB = vec4(bk.rgb * bk.rgb * 4.0, bk.a); vL = int(floor(nl.w * 127.0 + 0.5)); vNw = nl.xyz;',
     fPars: `varying vec2 vT; varying vec4 vC, vB; flat varying int vL; varying vec3 vNw; const float SC[24] = float[24](${SCALE.map((v) => v.toFixed(2)).join(',')}); vec3 nrT = vec3(0.5, 0.5, 0.8); vec2 uvT; float nK = 1.0; float gCliff = 0.0; bool isW = false; bool isMetal = false; float wetM = 0.0, pud = 0.0;`,
     color: /* glsl */`
-      { int l = vL; ${ground || decal ? '' : 'int lx = l > 23 ? l : 0; if (l == 24) l = 9; if (l == 25) l = 19; if (l == 26) l = 10; if (l == 27) l = 15;'} ${ground ? `vec2 uv = vWp.xz; vec3 an = abs(vNw); 
+      { int l = vL; ${ground || decal ? 'int lx = 0;' : 'int lx = l > 23 ? l : 0; if (l == 24) l = 9; if (l == 25) l = 19; if (l == 26) l = 10; if (l == 27) l = 15;'} ${ground ? `vec2 uv = vWp.xz; vec3 an = abs(vNw); 
           if ((l == 11 || l == 12 || l == 13 || l == 17 || l == 3) && vNw.y < 0.80) { gCliff = smoothstep(0.80, 0.62, vNw.y); }` : 'vec2 uv = vT;'}
         float sc = SC[l]; uvT = uv / sc; vec3 a = texture(tA, vec3(uvT, float(l))).rgb; nrT = texture(tN, vec3(uvT, float(l))).rgb;
         float dist = length(vViewPosition);

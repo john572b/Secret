@@ -101,8 +101,8 @@ export class Vehicle {
     if (S.vmax && vf > S.vmax - 0.3) tq *= Math.max(0, S.vmax + 0.7 - vf);
     const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88;
     const engBrk = inp.throttle > 0.02 ? 0 : S.regen * S.radius * Math.min(1, Math.abs(vf) / 3);          // couple de récupération aux roues motrices
-    this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / S.kw : -engBrk / S.radius * Math.abs(vf) / (S.kw * 1e3);
-    this.throttle = inp.throttle; this.braking = inp.brake > 0.02 || (engBrk > 0 && Math.abs(vf) > 5);
+    this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / S.kw : S.launch ? 0 : -engBrk / S.radius * Math.abs(vf) / (S.kw * 1e3);
+    this.throttle = inp.throttle; this.braking = inp.brake > 0.02 || (!S.launch && engBrk > 0 && Math.abs(vf) > 5);
 
     let Fx = 0, Fy = -9.81 * m, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
     // résistance de l'air

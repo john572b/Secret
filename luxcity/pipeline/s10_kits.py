@@ -40,7 +40,8 @@ def light(name, P, N, C, tgt):
     reset(); u, i = np.unique(np.round(P, 4), axis=0, return_inverse=True); t = i.reshape(-1, 3); t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; m = bpy.data.meshes.new('l'); m.from_pydata(u.tolist(), [], t.tolist()); o = bpy.data.objects.new('l', m); bpy.context.collection.objects.link(o); put(name, *arrays([o], lambda m, o: (W4 * .05, .6, 0, 0, 0), dec=tgt / len(t)))
 light('car_shade', A['body_P'], A['body_N'], A['body_C'], 14000)
 R = np.load(D + 'rues.npz')
-for k in sorted({n[:-2] for n in R.files}): put(k, *(R[f'{k}_{c}'] for c in 'PNC'))
+for k in sorted({n[:-2] for n in R.files}):
+    if not (len(k) == 5 and k[:3] == 'car'): put(k, *(R[f'{k}_{c}'] for c in 'PNC'))
 # --- Poly Haven
 def ph(m, name, sel=None, dec=1, col=None, scale=1):
     reset(); bpy.ops.import_scene.gltf(filepath=f'{S}mod/{m}/{m}.gltf'); q = [o for o in bpy.data.objects if o.type == 'MESH' and (sel is None or sel(o.name))]; IM.clear(); P, N, C = arrays(q, col or (lambda m, o: (W4, .6, 0, 0, 0)), dec=dec, tex=None if col else img); put(name, P * scale, N, C)
@@ -70,6 +71,7 @@ for k in range(3): G.box([-.27 - k * .035, 0, .56 + k * .12], [.016, 0, 0], [0, 
 for y in (-.7, .7): G.box([-.03, y, 0], [.2, 0, 0], [0, .03, 0], [0, 0, .43], L['metal'], IR, .5); G.box([-.3, y, .4], [.02, 0, 0], [0, .03, 0], [0, 0, .5], L['metal'], IR, .5)
 geo('bench', G)
 from rame import rame; put('tram', *rame())
+from s16_autos import loin; K.update(loin())                   # voitures de prestige vues de loin
 B = bytearray(); J = {}
 from s8_planes import planes
 for k, (u, i) in K.items(): o = len(B); B += planes(u); p = len(B); d = i.astype('i8').copy(); d[1:] -= i[:-1]; B += planes(((d << 1) ^ (d >> 63)).astype('u4')[:, None]); J[k] = dict(n=len(u), i=len(i), v=o, x=p)
