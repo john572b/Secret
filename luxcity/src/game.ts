@@ -25,8 +25,8 @@ interface Lv { n: string; tex: number; pr: number; cas: number; sm: number; far:
 const LV: Record<string, Lv> = {
   low: { n: 'Légère', tex: 512, pr: 1, cas: 1, sm: 1024, far: 55, ao: '', half: true, refl: false, msaa: 0, win: 60, near: 0, mid: 26, cars: 14, men: 36, wet: 0, reach: 500 },
   medium: { n: 'Moyenne', tex: 1024, pr: 1.25, cas: 2, sm: 1536, far: 85, ao: 'Performance', half: true, refl: false, msaa: 0, win: 95, near: 12, mid: 42, cars: 40, men: 120, wet: 22, reach: 700 },
-  high: { n: 'Haute', tex: 1024, pr: 1.5, cas: 3, sm: 2048, far: 130, ao: 'Low', half: true, refl: true, msaa: 0, win: 130, near: 24, mid: 60, cars: 26, men: 70, wet: 32, reach: 900 },
-  ultra: { n: 'Ultra', tex: 1024, pr: 2, cas: 3, sm: 3072, far: 170, ao: 'Medium', half: false, refl: true, msaa: 4, win: 170, near: 34, mid: 90, cars: 52, men: 170, wet: 44, reach: 1100 },
+  high: { n: 'Haute', tex: 1024, pr: 1.5, cas: 3, sm: 2048, far: 130, ao: 'Low', half: true, refl: true, msaa: 0, win: 130, near: 24, mid: 60, cars: 46, men: 70, wet: 32, reach: 900 },
+  ultra: { n: 'Ultra', tex: 1024, pr: 2, cas: 3, sm: 3072, far: 170, ao: 'Medium', half: false, refl: true, msaa: 4, win: 170, near: 34, mid: 90, cars: 64, men: 170, wet: 44, reach: 1100 },
 };
 let saved: string | null = null; try { saved = localStorage.getItem('lux.q'); } catch { /* stockage indisponible */ }
 let qn = Q.get('q') ?? saved ?? (touch ? 'low' : 'high'); if (!LV[qn]) qn = 'high'; let q = LV[qn]; const auto = Q.get('auto') !== '0';
@@ -72,7 +72,7 @@ const cv = new THREE.Vector3(), tmp = new THREE.Vector3(), tgt = new THREE.Vecto
 $('view').addEventListener('pointermove', (e) => { if (mode === 'drive' && (e.buttons & 1 || document.pointerLockElement)) { ox -= e.movementX * 0.005; oy = Math.max(-0.35, Math.min(1.1, oy + e.movementY * 0.004)); oT = 2.2; } });
 function carCam(dt: number): void {
   const p = car.p, sp = Math.hypot(...car.v); if (ctl.look.x || ctl.look.y) { ox = -ctl.look.x * 2.6; oy = ctl.look.y * 0.7; oT = 0.3; } if ((oT -= dt) < 0) { ox *= Math.exp(-dt * 4); oy *= Math.exp(-dt * 4); }
-  if (camMode === 2 || camMode === 3) { glassM.opacity = camMode === 3 ? 0.06 : 0.42; paint.userData.u.uCab.value = camMode === 3 ? (md.night ? 0.05 : 1.1) : 0; const o = camMode === 2 ? car.rot(0, me.hood[1] - car.spec.cgH, -me.hood[0]) : car.rot(-me.eye[0], me.eye[2] - car.spec.cgH, -me.eye[1]), f = car.rot(Math.sin(-ox) * 10, -0.35 - oy * 5, -Math.cos(ox) * 10); cam.position.set(p[0] + o[0], p[1] + o[1], p[2] + o[2]); const u = car.rot(0, 1, 0); cam.up.set(u[0] * 0.6, 1, u[2] * 0.6).normalize(); cam.lookAt(cam.position.x + f[0], cam.position.y + f[1], cam.position.z + f[2]); cam.up.set(0, 1, 0); fovS = camMode === 2 ? 68 : 72; }
+  const dl = body.userData.dial as THREE.Mesh | undefined; if (dl) dl.visible = !dl.userData.in || camMode === 3; if (camMode === 2 || camMode === 3) { glassM.opacity = camMode === 3 ? 0.06 : 0.42; paint.userData.u.uCab.value = camMode === 3 ? (md.night ? 0.05 : 1.1) : 0; const o = camMode === 2 ? car.rot(0, hood[1] - car.spec.cgH, -hood[0]) : car.rot(-me.eye[0], me.eye[2] - car.spec.cgH, -me.eye[1]), f = car.rot(Math.sin(-ox) * 10, -0.35 - oy * 5, -Math.cos(ox) * 10); cam.position.set(p[0] + o[0], p[1] + o[1], p[2] + o[2]); const u = car.rot(0, 1, 0); cam.up.set(u[0] * 0.6, 1, u[2] * 0.6).normalize(); cam.lookAt(cam.position.x + f[0], cam.position.y + f[1], cam.position.z + f[2]); cam.up.set(0, 1, 0); fovS = camMode === 2 ? 68 : 72; }
   else {
     const vh = sp > 2.5 && car.speed > 0 ? Math.atan2(car.v[0], -car.v[2]) : car.heading; glassM.opacity = 0.42; paint.userData.u.uCab.value = 0; let d = car.heading + wrap(vh - car.heading) * 0.45 - hdg; hdg += wrap(d) * Math.min(1, dt * 5.2); const D = (camMode ? 8.6 : 6.0) * (cam.aspect < 0.8 ? 1.45 : 1) + Math.min(1.1, sp * 0.02), h = hdg + Math.PI - ox, el = 0.2 + (camMode ? 0.05 : 0) + oy * 0.8, dx = Math.sin(h) * Math.cos(el), dN = Math.cos(h) * Math.cos(el);
     let L = D; const f = ph.clear(p[0], -p[2], dx, dN, D + 0.5, p[1] + 0.6); L = Math.min(L, Math.max(0.6, f - 0.45)); camL += (L - camL) * (L < camL ? 1 : Math.min(1, dt * 3)); tmp.set(p[0] + dx * camL, p[1] + 0.62 + Math.sin(el) * camL, p[2] - dN * camL); const dk = ph.deck(tmp.x, -tmp.z), g = dk && p[1] > dk.z - 1 ? dk.z : W.ground(tmp.x, tmp.z); tmp.y = Math.max(tmp.y, g + 0.45);
@@ -117,11 +117,14 @@ let arT = ''; function arret(): void {
 }
 /** Près d'une voiture garée au stade, presque à l'arrêt : propose de la prendre. */
 let ici: Place | null = null, busy = false; const nom = (a: Auto) => `${a.brand} ${a.model}`, chiffre = (n: number) => String(n).replace('.', ','), fiche = (a: Auto) => `${a.ch} ch, 0 à 100 km/h en ${chiffre(a.t100)} s, ${a.top} km/h`;
+let hood: [number, number] = MINI.hood;
+/** Caméra de capot : juste au-dessus de la tôle, devant le pare-brise. */
+function capot(a: Auto, g?: THREE.BufferGeometry): [number, number] { if (a === MINI || !g) return a.hood; const p = g.attributes.position.array as Float32Array, f = a.spec.wheelbase / 2 - 0.35; let y = 0.5; for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i]) < 0.7 && -p[i + 2] > f - 0.25) y = Math.max(y, p[i + 1]); return [f, y + 0.16]; }
 function offre(): void { const p = !busy && Math.abs(car.speed) < 4 ? GA.pres(car.p[0], -car.p[2]) : null; if (p === ici) return; ici = p; const b = $('take'); b.hidden = !p; if (p) b.innerHTML = `<b>Prendre la ${nom(p.a)}</b><span>${fiche(p.a)}${touch ? '' : ' (touche E)'}</span>`; }
 /** Change de voiture sur place. Le modèle détaillé est chargé si besoin. */
 async function change(a: Auto, c = a === MINI ? new THREE.Color(0.052, 0.056, 0.063) : FL.colors[AUTOS.indexOf(a)][0], from?: Place): Promise<void> {
   if (busy) return; busy = true; const old = me, oc = meC; try { if (a !== MINI) await FL.load(a.id); } catch { busy = false; tip('Cette voiture n’a pas pu être chargée, réessayez'); return; }
-  const E = car.p[0], N = -car.p[2], h = car.heading; me = a; meC = c.clone(); if (from) GA.prend(from, old, oc); car = new Vehicle(ph, a.spec); dress(a, meC); put(E, N, h); snd.engine(a.cyl); poseCar(); dashV = ''; camL = 5.7; busy = false; offre(); try { localStorage.setItem('lux.c', a.id); } catch { /* rien */ }
+  const E = car.p[0], N = -car.p[2], h = car.heading; me = a; meC = c.clone(); if (from) GA.prend(from, old, oc); car = new Vehicle(ph, a.spec); dress(a, meC); put(E, N, h); snd.engine(a.cyl); poseCar(); dashV = ''; camL = 5.7; busy = false; ici = null; $('take').hidden = true; offre(); try { localStorage.setItem('lux.c', a.id); } catch { /* rien */ }
   for (const id of ['cars', 'cars2']) $<HTMLSelectElement>(id).value = a.id; for (const id of ['fiche', 'fiche2']) $(id).textContent = fiche(a); if (mode === 'drive') { carCam(1); tip(`${nom(a)} : ${fiche(a)}`, 5); }
 }
 function tip(s: string, t = 5): void { const e = $('tip'); e.textContent = s; e.style.opacity = '1'; clearTimeout(tipT); tipT = setTimeout(() => (e.style.opacity = '0'), t * 1000) as unknown as number; } let tipT = 0;
@@ -152,8 +155,8 @@ async function mood(k: string): Promise<void> {
 }
 /** Phares et feux des six voitures les plus proches, celle du joueur en premier. */
 function beams(): void {
-  if (!md.night) return; const H = G.uHL.value, D = G.uHD.value, f = car.rot(0, 0, -1), l = Math.hypot(f[0], f[2]) || 1, x = f[0] / l, z = f[2] / l; H[0].set(car.p[0] + x * me.lamp[0], car.p[1] - car.spec.cgH + me.lamp[1], car.p[2] + z * me.lamp[0], 1); D[0].set(x, z, car.braking ? 7 : 1.1, 0);
-  const p = cam.position, L = trafic.cars.map((c) => ({ c, d: Math.hypot(c.x - p.x, -c.y - p.z) })).sort((a, b) => a.d - b.d); for (let i = 1; i < 6; i++) { const e = L[i - 1]; if (!e || e.d > 90) { H[i].w = 0; continue; } const c = e.c, dx = Math.sin(c.hd), dz = -Math.cos(c.hd); H[i].set(c.x + dx * c.a.lamp[0], c.z + c.a.lamp[1], -c.y + dz * c.a.lamp[0], 0.75 * Math.min(1, (90 - e.d) / 25)); D[i].set(dx, dz, 1.1, 0); }
+  if (!md.night) return; const H = G.uHL.value, D = G.uHD.value, f = car.rot(0, 0, -1), l = Math.hypot(f[0], f[2]) || 1, x = f[0] / l, z = f[2] / l; H[0].set(car.p[0] + x * me.lamp[0], car.p[1] - car.spec.cgH + me.lamp[1], car.p[2] + z * me.lamp[0], 1); D[0].set(x, z, car.braking ? 7 : 1.1, me.lamp[0]);
+  const p = cam.position, L = trafic.cars.map((c) => ({ c, d: Math.hypot(c.x - p.x, -c.y - p.z) })).sort((a, b) => a.d - b.d); for (let i = 1; i < 6; i++) { const e = L[i - 1]; if (!e || e.d > 90) { H[i].w = 0; continue; } const c = e.c, dx = Math.sin(c.hd), dz = -Math.cos(c.hd); H[i].set(c.x + dx * c.a.lamp[0], c.z + c.a.lamp[1], -c.y + dz * c.a.lamp[0], 0.75 * Math.min(1, (90 - e.d) / 25)); D[i].set(dx, dz, 1.1, c.a.lamp[0]); }
 }
 function level(k: string): void { qn = k; q = LV[k]; ratio = 1; pipeline(); T.near = q.near; T.mid = q.mid; T.update(cam, true); slow = 0; }
 
@@ -188,9 +191,9 @@ async function start(): Promise<void> {
   const shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), rot = new THREE.Matrix4();
   /** Habille le véhicule du joueur : caisse, vitres, habitacle, roues, volant et teinte. */
   dress = (a, c) => {
-    body.clear(); wheels = []; const y = -a.spec.cgH, K = FL.kits.get(a.id), mini = a === MINI || !K, add = (g: THREE.BufferGeometry, m: THREE.Material, o: 'cast' | 'recv' | 'none', r = 0) => { const q = new THREE.Mesh(g, m); q.castShadow = o === 'cast'; q.receiveShadow = o === 'recv'; q.position.y = y; q.rotation.y = mini ? Math.PI : 0; q.renderOrder = r; body.add(q); };
+    hood = capot(a, k[`${a.id}_far`]); body.clear(); wheels = []; const y = -a.spec.cgH, K = FL.kits.get(a.id), mini = a === MINI || !K, add = (g: THREE.BufferGeometry, m: THREE.Material, o: 'cast' | 'recv' | 'none', r = 0) => { const q = new THREE.Mesh(g, m); q.castShadow = o === 'cast'; q.receiveShadow = o === 'recv'; q.position.y = y; q.rotation.y = mini ? Math.PI : 0; q.renderOrder = r; body.add(q); };
     add(mini ? k.car_shade : k[`${a.id}_far`], shade, 'cast'); add(mini ? k.car_body : K!.body, paint, 'recv'); add(mini ? k.car_glass : K!.glass, glassM, 'none', 3); if (!mini) add(K!.cab, paint, 'recv'); paint.userData.u.uPaint.value.set(c.r, c.g, c.b, 1); glassM.userData.u.uPaint.value.set(c.r, c.g, c.b, 1);
-    rig.position.y = y; if (mini) { hub.position.set(...sw.at); cadran.position.set(0, 0.985, 0.248).addScaledVector(Z, 0.012); } else { hub.position.set(a.eye[0], a.eye[2] - 0.31, a.eye[1] + 0.47); cadran.position.set(a.eye[0], a.eye[2] - 0.245, a.eye[1] + 0.6); } body.add(rig);
+    rig.position.y = y; if (mini) { hub.position.set(...sw.at); cadran.position.set(0, 0.985, 0.248).addScaledVector(Z, 0.012); } else { hub.position.set(a.eye[0], a.eye[2] - 0.31, a.eye[1] + 0.47); cadran.position.set(a.eye[0], a.eye[2] - 0.235, a.eye[1] + 0.6); } cadran.material.depthTest = mini; cadran.userData.in = !mini; body.userData.dial = cadran; body.add(rig);
     for (let i = 0; i < 4; i++) { const gr = new THREE.Group(), s = i & 1 ? 1 : -1, m = new THREE.Mesh(mini ? k.car_wheel : K!.wheel, paint); if (mini) m.rotation.y = s < 0 ? Math.PI : 0; else { m.matrixAutoUpdate = false; m.matrix.copy(FL.wheel(rot, a, i < 2, s, 0, 0)); } m.castShadow = m.receiveShadow = true; gr.add(m); body.add(gr); wheels.push(gr); }
   };
   { const g = new THREE.Group(), q = new THREE.Group(); q.rotation.y = Math.PI; for (const n of ['car_body', 'car_glass']) { const m = new THREE.Mesh(k[n], PR.mat); m.castShadow = n === 'car_body'; m.receiveShadow = true; q.add(m); } g.add(q); for (const w of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const m = new THREE.Mesh(k.car_wheel, PR.mat); m.position.set(w[0] * MINI.tf / 2, MINI.rf, w[1] * MINI.spec.wheelbase / 2); m.rotation.y = w[0] < 0 ? Math.PI : 0; g.add(m); } GA.setMini(g); scene.add(g); }
