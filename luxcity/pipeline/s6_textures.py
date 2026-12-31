@@ -22,7 +22,7 @@ def noise(o=6):
     for k in range(o): s = 4 << k; b = g.random((s, s), 'f4'); b = np.pad(b, 2, mode='wrap'); r = N // s; b = cv2.resize(b, ((s + 4) * r, (s + 4) * r), interpolation=cv2.INTER_CUBIC)[2 * r:2 * r + N, 2 * r:2 * r + N]; a += (b - .5) * .6 ** k
     return a
 sheet = []
-for i, n in enumerate(LAYERS):
+for i, n in enumerate(LAYERS[:24]):
     if n in M:
         a = lin(rd(M[n], 'd')); sat = {'grass': .75, 'cliff': .3, 'forest': .8, 'ashlar': .6, 'rustic': .6, 'rubble': .7, 'rampart': .75, 'sidewalk': .5, 'sett_square': .45, 'asphalt': .3, 'slate': .4}.get(n, .5); l = a @ np.array([.2126, .7152, .0722]); a = l[..., None] + (a - l[..., None]) * sat; ao = rd(M[n], 'a'); a = a * (.35 + .65 * ao) if ao is not None else a
         if n in ('ashlar', 'plaster', 'asphalt', 'sidewalk', 'tiles', 'concrete', 'granite'): lo = cv2.resize(cv2.GaussianBlur(np.tile(cv2.resize(a.astype('f4'), (64, 64), interpolation=cv2.INTER_AREA), (3, 3, 1)), (0, 0), 8)[64:128, 64:128], (N, N), interpolation=cv2.INTER_CUBIC); a = a / np.maximum(lo, 1e-3) * a.mean((0, 1))       # efface les grandes taches répétitives

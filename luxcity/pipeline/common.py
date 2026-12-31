@@ -13,7 +13,7 @@ ZP = zone_of(S_)                                     # zone jouable du secteur
 STEP = 2.0                                           # maille du relief (m)
 
 LAYERS = ['asphalt', 'sett', 'sett_square', 'sidewalk', 'granite', 'ashlar', 'rustic', 'rampart', 'oldwall', 'plaster', 'slate',
-          'grass', 'forest', 'cliff', 'ashlar_small', 'concrete', 'tiles', 'lawn', 'rubble', 'metal', 'copper', 'paint', 'water', 'asphalt_new']
+          'grass', 'forest', 'cliff', 'ashlar_small', 'concrete', 'tiles', 'lawn', 'rubble', 'metal', 'copper', 'paint', 'water', 'asphalt_new', 'brick', 'bardage', 'tuile', 'panneau']            # les quatre dernières sont dessinées par src/shade.ts
 L = {n: i for i, n in enumerate(LAYERS)}
 
 def srgb(h):
@@ -118,4 +118,4 @@ def window_light(w):
     """Allumage des fenêtres, 0 (éteinte) à 255 : par logement, par plateau de bureau, par vitrine."""
     def h(*k): s = np.sin(sum(np.round(q) * m for q, m in zip(k, (12.9898, 78.233, 37.719)))) * 43758.5453; return s - np.floor(s)
     t = w[:, 7].astype(int); one = h(w[:, 0] * 10, w[:, 1] * 10, w[:, 2] * 10); flat = h(w[:, 0] / 6, w[:, 1] / 6, w[:, 2] / 3.2); fl = h(w[:, 0] / 22, w[:, 1] / 22, w[:, 2] / 3.4)
-    p = np.select([t == 3, t == 4, t == 5, t == 7, t == 2], [np.where(fl < .42, .88, .10), .95, .45, .8, .5], np.where(flat < .5, .70, .10)); return np.where(one < p, 70 + 185 * h(w[:, 0] * 7, w[:, 1] * 7, w[:, 2] * 3), 0).astype(int)
+    p = np.select([(t == 3) | (t == 11), t == 4, t == 5, t == 7, t == 2, t == 12, t == 13], [np.where(fl < .42, .88, .10), .95, .45, .8, .5, 0., .97], np.where(flat < .5, .70, .10)); return np.where(one < p, 70 + 185 * h(w[:, 0] * 7, w[:, 1] * 7, w[:, 2] * 3), 0).astype(int)

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { register } from './shade.ts';
 
-// parties : 0 encadrement pierre, 1 menuiserie, 2 vitre, 3 volet, 4 ferronnerie, 5 store, 6 enseigne, 7 porte pleine
+// parties : 0 encadrement pierre, 1 menuiserie, 2 vitre, 3 volet, 4 ferronnerie, 5 store, 6 enseigne, 7 porte pleine, 8 dalle de balcon à l'ancienne,
+// 9 garde-corps vitré, 10 garde-corps à barreaux, 11 garde-corps plein, 12 lisse et potelets, 13 volet roulant, 14 allège de façade, 15 porte sectionnelle, 16 sous-face éclairée, 17 fronton, 18 dalle de balcon, 19 mur du bow-window, 20 console, 21 couronnement
 class B {
   p: number[] = []; n: number[] = []; a: number[] = []; k: number[] = []; i: number[] = [];
   quad(v: number[][], an: number[][], n: number[], part: number): void { const o = this.p.length / 3; for (let q = 0; q < 4; q++) { this.p.push(...v[q]); this.a.push(...an[q]); this.n.push(...n); this.k.push(part); }
@@ -51,9 +52,29 @@ function arch(b: B, d: number, t: number, pointed: boolean): void {
   for (let k = 0; k < n; k++) { const [x0, y0] = pt(k), [x1, y1] = pt(k + 1); b.quad([[0, 0, 0.002], [0, 0, 0.002], [0, 0, 0.002], [0, 0, 0.002]], [[x0, y0], [x1, y1], [x1, 1], [x0, 1]], [0, 0, 1], 0); b.quad([[0, 0, -d], [0, 0, -d], [0, 0, 0], [0, 0, 0]], [[x0, y0], [x1, y1], [x1, y1], [x0, y0]], [-(y0 - y1) * 3, -1, 0], 0); }
   void t;
 }
+/** Balcon saillant : dalle et garde-corps (vitré, à barreaux ou plein), élargi par la fraction du drapeau. */
+function balcony(b: B, far: boolean): void {
+  b.box(L, -0.02, 0, -0.26, 0, R, 0.02, 0, -0.05, 1.42, 18, 'flrtb');
+  for (const k of [9, 10, 11]) { const y0 = k === 11 ? -0.26 : 0.02, y1 = k === 11 ? 1.0 : 0.98, z = 1.40; b.box(L, 0, 0, y0, z - 0.02, R, 0, 0, y1, z + (k === 11 ? 0.03 : 0), k, far ? 'f' : k === 11 ? 'fkt' : 'f');
+    for (const s of [-1, 1]) { const a = s < 0 ? L : R; b.quad([[0, y0, 0], [0, y0, z], [0, y1, z], [0, y1, 0]], [[a, 0], [a, 0], [a, 0], [a, 0]], [s, 0, 0], k); } }
+  if (!far) { b.box(L, -0.02, 0, 0.98, 1.36, R, 0.02, 0, 1.03, 1.43, 12, 'fltbr'); for (const a of [L, R]) b.box(a, a < 0 ? -0.02 : -0.03, 0, 0.98, 0, a, a < 0 ? 0.03 : 0.02, 0, 1.03, 1.4, 12, 'lrtb'); }
+}
+/** Bow-window à trois pans : allège, meneaux, linteau et vitrages sur chaque pan. */
+function bow(b: B, far: boolean): void {
+  const c = 0.55, z = 0.8, pan = (A: number[], p: number[], C: number[], q: number[], n: number[], cols: number) => {
+    const V = (u: number, y: number, o: number) => [p[0] + (q[0] - p[0]) * u + n[0] * o, y, p[1] + (q[1] - p[1]) * u + n[2] * o], K = (u: number, ay: number) => [A[0] + (C[0] - A[0]) * u, ay];
+    const face = (u0: number, u1: number, a0: number, y0: number, a1: number, y1: number, o: number, part: number) => b.quad([V(u0, y0, o), V(u1, y0, o), V(u1, y1, o), V(u0, y1, o)], [K(u0, a0), K(u1, a0), K(u1, a1), K(u0, a1)], n, part);
+    const w = cols > 1 ? 0.07 : 0.16; face(0, 1, 0, 0, 0, 0.82, 0, 19); face(0, 1, 1, -0.55, 1, 0, 0, 19); face(0, w, 0, 0.82, 1, -0.55, 0, 19); face(1 - w, 1, 0, 0.82, 1, -0.55, 0, 19); face(w, 1 - w, 0, 0.82, 1, -0.55, -0.09, 2);
+    face(0, 1, 0, 0.78, 0, 0.88, 0.05, 0); face(0, 1, 1, -0.57, 1, -0.49, 0.04, 0); face(0, 1, 0, 0, 0, 0.12, 0.05, 0);
+    if (!far) { for (let i = 0; i <= cols; i++) { const u = w + (1 - 2 * w) * i / cols, e = cols > 1 ? 0.022 : 0.05; face(Math.max(w, u - e), Math.min(1 - w, u + e), 0, 0.82, 1, -0.55, -0.05, 1); } face(w, 1 - w, 1, -1.12, 1, -1.05, -0.045, 1); face(w, 1 - w, 0, 0.82, 0, 0.90, -0.045, 1); face(w, 1 - w, 1, -0.62, 1, -0.55, -0.045, 1); }
+  };
+  const k = z / Math.hypot(z, c), m = c / Math.hypot(z, c); pan([L], [0, 0], [L], [c, z], [-k, 0, m], 1); pan([L], [c, z], [R], [-c, z], [0, 0, 1], 3); pan([R], [-c, z], [R], [0, 0], [k, 0, m], 1);
+  for (const [y, n, part] of [[0, -1, 20], [1, 1, 21]] as const) b.quad([[0, 0, 0], [c, 0, z], [-c, 0, z], [0, 0, 0]], [[L, y], [L, y], [R, y], [R, y]], [0, n, 0], part);
+  b.box(L, c - 0.05, 0, -0.42, 0, R, -c + 0.05, 0, 0, z - 0.12, 20, 'flrb'); b.box(L, 0.1, 0, -0.85, 0, R, -0.1, 0, -0.42, z * 0.5, 20, 'flrb'); b.box(L, c - 0.06, 1, -0.06, 0, R, -c + 0.06, 1, 0.16, z + 0.08, 21, 'flrtb'); b.box(L, 0.04, 1, -0.06, 0, R, -0.04, 1, 0.16, z * 0.55, 21, 'flrtb');
+}
 export function windowGeometries(far: boolean): THREE.InstancedBufferGeometry[] {
   const out: THREE.InstancedBufferGeometry[] = [];
-  for (let t = 0; t < 8; t++) {
+  for (let t = 0; t < 16; t++) {
     const b = new B();
     if (t === 0 || t === 1) { surround(b, 0.2, 0.15, 0.045); pane(b, 0.17); if (t === 1) arch(b, 0.2, 0.15, false); if (!far) { sash(b, 0.18, 0.065, 2, [0.72], 1); extras(b); b.box(L, -0.2, 1, 0.17, 0, R, 0.2, 1, 0.24, 0.12, 0, 'flrtb'); } else { b.box(0, -0.05, 0, 0, -0.18, 0, 0.05, 1, 0, -0.12, 1, 'f'); b.box(L, 0, 0.72, -0.035, -0.18, R, 0, 0.72, 0.035, -0.12, 1, 'f'); } }
     if (t === 2) { surround(b, 0.3, 0.2, 0.06); pane(b, 0.27); b.box(0, -0.09, 0, 0, -0.28, 0, 0.09, 1, 0, -0.06, 0, 'flr'); b.box(L, 0, 0.62, -0.09, -0.28, R, 0, 0.62, 0.09, -0.06, 0, 'ftb'); if (!far) { sash(b, 0.28, 0.05, 4, [0.3], 0); b.box(L, -0.26, 1, 0.23, 0, R, 0.26, 1, 0.34, 0.16, 0, 'flrtb'); extras(b); } }
@@ -66,6 +87,14 @@ export function windowGeometries(far: boolean): THREE.InstancedBufferGeometry[] 
     if (t === 5) { surround(b, 0.28, 0.18, 0.06, false); b.quad([[0, 0, -0.24], [0, 0, -0.24], [0, 0, -0.24], [0, 0, -0.24]], [[L, 0.8], [R, 0.8], [R, 1], [L, 1]], [0, 0, 1], 2); b.quad([[0, 0, -0.22], [0, 0, -0.22], [0, 0, -0.22], [0, 0, -0.22]], [[L, 0], [R, 0], [R, 0.8], [L, 0.8]], [0, 0, 1], 7); b.box(L, 0, 0.8, -0.04, -0.24, R, 0, 0.8, 0.04, -0.16, 7, 'ftb'); b.box(L, -0.25, 0, -0.32, 0, R, 0.25, 0, -0.02, 0.38, 0, 'flrt'); if (!far) { b.box(L, -0.28, 1, 0.2, 0, R, 0.28, 1, 0.3, 0.24, 0, 'flrtb'); b.box(0, 0.06, 0, 1.0, -0.22, 0, 0.09, 0, 1.25, -0.16, 4); } }
     if (t === 6) { surround(b, 0.08, 0.09, 0.05, true, 0); pane(b, 0.06); if (!far) sash(b, 0.07, 0.05, 2, [0.7], 0); else b.box(0, -0.035, 0, 0, -0.07, 0, 0.035, 1, 0, -0.03, 1, 'f'); }
     if (t === 7) { surround(b, 0.45, 0.22, 0.08); pane(b, 0.4); arch(b, 0.45, 0.2, true); b.box(0, -0.06, 0, 0, -0.41, 0, 0.06, 1, 0, -0.26, 0, 'flr'); if (!far) for (const y of [0.25, 0.5, 0.7]) b.box(L, 0, y, -0.03, -0.41, R, 0, y, 0.03, -0.36, 4, 'ftb'); }
+    if (t === 8) { surround(b, 0.24, 0, 0, false); pane(b, 0.2); balcony(b, far); if (!far) { sash(b, 0.21, 0.06, 2, [], 0); b.box(L, 0, 0, -0.03, -0.2, R, 0, 0, 0.0, 0.03, 12, 'ft'); } }
+    if (t === 9 || t === 10) { surround(b, 0.22, 0, 0, false); pane(b, 0.18); b.box(L, -0.05, 0, -0.045, -0.2, R, 0.05, 0, 0, 0.06, 12, 'flrtb'); b.quad([[0, 0, -0.08], [0, 0, -0.08], [0, 0, -0.08], [0, 0, -0.08]], [[L, 0], [R, 0], [R, 1], [L, 1]], [0, 0, 1], 13); if (!far) { sash(b, 0.19, 0.06, t === 9 ? 2 : 1, [], 0); b.box(L, 0, 1, -0.17, -0.19, R, 0, 1, 0, -0.05, 1, 'fb'); } }
+    if (t === 11) { surround(b, 0.34, 0, 0, false); pane(b, 0.3); b.box(L, 0, -1, 0, -0.02, R, 0, 0, 0, 0.03, 14, 'flrb'); if (!far) { sash(b, 0.31, 0.045, 1, [0.24], 0); b.box(L, -0.02, 0, -0.03, -0.32, R, 0.02, 0, 0, 0.04, 12, 'ftlr'); } }
+    if (t === 12) { surround(b, 0.2, 0, 0, false); b.quad([[0, 0, -0.16], [0, 0, -0.16], [0, 0, -0.16], [0, 0, -0.16]], [[L, 0], [R, 0], [R, 1], [L, 1]], [0, 0, 1], 15); }
+    if (t === 13) { surround(b, 0.5, 0, 0, false); pane(b, 0.45); b.box(L, -0.7, 1, 0.12, 0, R, 0.7, 1, 0.28, 1.5, 18, 'flrt'); b.quad([[-0.7, 0.12, 0], [0.7, 0.12, 0], [0.7, 0.12, 1.5], [-0.7, 0.12, 1.5]], [[L, 1], [R, 1], [R, 1], [L, 1]], [0, -1, 0], 16); if (!far) { sash(b, 0.46, 0.07, 3, [0.83], 0); b.box(0, 0.34, 0, 0.85, -0.44, 0, 0.37, 0, 1.45, -0.38, 12); b.box(R, 0.22, 0, 1.25, 0, R, 0.4, 0, 1.6, 0.03, 12); } }
+    if (t === 14) bow(b, far);
+    if (t === 15) { surround(b, 0.24, 0.17, 0.06); pane(b, 0.21); b.box(L, -0.24, 1, 0.19, 0, R, 0.24, 1, 0.3, 0.15, 0, 'flrtb'); b.quad([[-0.24, 0.3, 0.1], [0.24, 0.3, 0.1], [0, 0.72, 0.1], [0, 0.72, 0.1]], [[L, 1], [R, 1], [0, 1], [0, 1]], [0, 0, 1], 17); for (const s of [-1, 1]) b.quad([[s * 0.28, 0.28, 0], [s * 0.28, 0.28, 0.2], [0, 0.78, 0.2], [0, 0.78, 0]], [[s / 2, 1], [s / 2, 1], [0, 1], [0, 1]], [s * 0.6, 0.8, 0], 17);
+      if (!far) { for (const s of [-1, 1]) b.quad([[s * 0.28, 0.28, 0.2], [s * 0.21, 0.28, 0.2], [0, 0.67, 0.2], [0, 0.78, 0.2]], [[s / 2, 1], [s / 2, 1], [0, 1], [0, 1]], [0, 0, 1], 17); b.box(0, -0.13, 1, -0.02, 0, 0, 0.13, 1, 0.21, 0.11, 0, 'flrb'); for (const a of [L, R]) b.box(a, a < 0 ? -0.2 : 0.02, 0, -0.36, 0, a, a < 0 ? -0.02 : 0.2, 0, -0.13, 0.08, 0, 'flrb'); sash(b, 0.22, 0.07, 2, [0.74], 0); extras(b); } else b.box(0, -0.05, 0, 0, -0.22, 0, 0.05, 1, 0, -0.14, 1, 'f'); }
     out.push(b.geo());
   }
   return out;
@@ -81,8 +110,12 @@ export function windowMaterial(): THREE.MeshStandardMaterial {
     baked: true,
     vPars: 'attribute vec2 anc; attribute float part; attribute vec4 iP, iS, iA, iF, iB; varying vec3 vW; varying vec2 vSz; varying vec4 vA, vF, vB; flat varying int vK; flat varying vec2 vSd; varying vec3 vV; varying vec3 vNw;',
     vMain: /* glsl */`float ca = cos(iP.w), sa = sin(iP.w); vec3 nw = vec3(ca, 0.0, -sa), uw = vec3(-sa, 0.0, -ca);
-      vec3 pl = vec3(anc.x * iS.x + position.x, anc.y * iS.y + position.y, position.z); int fl = int(iS.w + 0.5); vK = int(part + 0.5); bool hide = (vK == 3 && fl != 1) || (vK == 4 && fl != 2 && iA.a * 255.0 < 4.5) || (vK == 8 && fl != 2) || (vK == 5 && fract(iS.z * 37.7) > 0.45);
-      vec3 objectNormal = uw * normal.x + vec3(0.0, normal.y, 0.0) + nw * normal.z; vec3 P0 = vec3(iP.x, iP.z, -iP.y) + uw * pl.x + vec3(0.0, pl.y, 0.0) + nw * pl.z; if (hide) P0 = vec3(0.0, -500.0, 0.0); if (vK == 8) vK = 0;
+      vec3 pl = vec3(anc.x * iS.x + position.x, anc.y * iS.y + position.y, position.z); int fl = int(iS.w + 0.02), ty = int(iA.a * 255.0 + 0.5); float ex = max(0.0, iS.w - float(fl)) * 3.0; vK = int(part + 0.5); bool hide = (vK == 3 && fl != 1) || (vK == 4 && fl != 2 && (ty < 5 || ty == 15)) || (vK == 8 && fl != 2) || (vK == 5 && fract(iS.z * 37.7) > 0.45) || (vK == 17 && fl != 1);
+      if (ty == 8) { bool sail = fl == 2 || fl == 3 || fl == 5, g = vK == 9 || vK == 10 || vK == 11, rail = g || vK == 18 || (vK == 12 && pl.y > 0.5); if (rail && !sail && fl != 4) hide = true; if (g && vK != (fl == 3 ? 10 : fl == 5 ? 11 : 9)) hide = true; if (vK == 12 && pl.y > 0.5 && fl == 5) hide = true; if (vK == 18 && fl == 4) hide = true; if (rail && fl == 4) pl.z = min(pl.z, 0.06); if (rail && fl != 4) pl.x += sign(anc.x) * ex; }
+      if (vK == 14) { if (ex < 0.05) hide = true; if (anc.y < -0.5) pl.y = -ex; }
+      if (ty == 14) { if (vK == 20 && (fl & 1) == 0) hide = true; if (vK == 21 && (fl & 2) == 0) hide = true; }
+      if (vK == 13) { float a = fract(iS.z * 53.3), c = a < 0.52 ? 0.0 : a < 0.80 ? 0.12 + (a - 0.52) * 1.9 : a < 0.90 ? 1.0 : 0.0; if (c == 0.0) hide = true; if (anc.y < 0.5) pl.y = iS.y * (1.0 - c); }
+      vec3 objectNormal = uw * normal.x + vec3(0.0, normal.y, 0.0) + nw * normal.z; vec3 P0 = vec3(iP.x, iP.z, -iP.y) + uw * pl.x + vec3(0.0, pl.y, 0.0) + nw * pl.z; if (hide) P0 = vec3(0.0, -500.0, 0.0); if (vK == 8 || vK == 17 || vK == 20 || vK == 21) vK = 0;
       vGy = 0.0; vW = pl; vSz = iS.xy; vA = vec4(pow(iA.rgb, vec3(2.2)), iA.a * 255.0); vF = vec4(pow(iF.rgb, vec3(2.2)), iF.a); vB = vec4(iB.rgb * iB.rgb * 4.0, iB.a); vSd = vec2(iS.z, iS.w); vec3 vd = P0 - cameraPosition; vV = vec3(dot(vd, uw), vd.y, dot(vd, nw)); vNw = objectNormal;`,
     wp: '#include <project_vertex>\nvWp = transformed;',
     fPars: /* glsl */`uniform sampler2D tSign; varying vec3 vW; varying vec2 vSz; varying vec4 vA, vF, vB; flat varying int vK; flat varying vec2 vSd; varying vec3 vV; varying vec3 vNw; vec3 inner = vec3(0.0); float rgh = 0.7; float mtl = 0.0; vec2 bm = vec2(0.0);
@@ -103,17 +136,27 @@ export function windowMaterial(): THREE.MeshStandardMaterial {
         if (ty != 4 && ty != 7 && r3 > 0.22) { float x = p.x / sz.x; float open = mix(0.12, 0.46, r1); float fold = 0.72 + 0.28 * sin(p.x * 48.0 + sin(p.y * 2.0) * 1.2); vec3 cc = mix(vec3(0.72, 0.68, 0.60), vec3(0.55, 0.40, 0.30), step(0.82, r2)) * fold * (vec3(0.30, 0.32, 0.36) * mix(1.0, 0.05, uNight) + (lit ? vec3(0.42, 0.27, 0.13) * mix(1.0, 1.5 * vF.a, uNight) : vec3(0.0))); if (ty == 3) { float bl = step(1.0 - r2 * 0.75, p.y / sz.y); c = mix(c, vec3(0.42, 0.42, 0.40) * (0.7 + 0.3 * sin(p.y * 180.0)) * 0.55, bl * step(0.5, r3)); } else { if (abs(x) > open) c = cc; else if (r2 > 0.55) c = mix(c, cc * 0.9 + 0.06, 0.55); } }
         return c; }`,
     color: /* glsl */`
-      { vec3 c = vA.rgb; int ty = int(vA.a + 0.5); vec3 ab = abs(vNw); float dist = length(vViewPosition); bakedE = vB.rgb;
+      { vec3 c = vA.rgb; int ty = int(vA.a + 0.5); if (ty == 11) ty = 3; vec3 ab = abs(vNw); float dist = length(vViewPosition); bakedE = vB.rgb;
         if (vK == 0) { vec2 uv = ab.y > 0.7 ? vWp.xz : vec2(vWp.x + vWp.z, vWp.y); vec3 a = texture(tA, vec3(uv / 3.2 + vSd.x, 9.0)).rgb; c *= a * 2.5 * (0.82 + 0.3 * fbm(uv * 1.3)); rgh = 0.8; }
         else if (vK == 1) { c = vF.rgb; rgh = 0.38; }
-        else if (vK == 2) { vec3 d = normalize(vV); d.z = min(d.z, -0.02); inner = room(vW.xy, vSz, d, vSd.x * 91.0 + 3.0, ty); if (ty == 7) { vec2 g = vW.xy * vec2(5.0, 4.0); vec2 id = floor(g); inner = mix(vec3(0.05), 0.12 * vec3(h21(id + vSd.x), h21(id + 3.0), h21(id + 7.0)), step(0.09, min(fract(g.x), fract(g.y)))); } c = vec3(0.012); rgh = 0.035 + 0.04 * fbm(vW.xy * 1.2 + vSd.x * 50.0); bm = (vec2(vnoise(vW.xy * 1.1 + vSd.x * 77.0), vnoise(vW.xy * 1.1 + 31.0 + vSd.x * 77.0)) - 0.5) * 0.02; }
+        else if (vK == 2) { vec3 d = normalize(vV); d.z = min(d.z, -0.02); inner = room(vW.xy, vSz, d, vSd.x * 91.0 + 3.0, ty); if (ty == 14 && vW.z < 0.6) inner *= 0.6; if (ty == 7) { vec2 g = vW.xy * vec2(5.0, 4.0); vec2 id = floor(g); inner = mix(vec3(0.05), 0.12 * vec3(h21(id + vSd.x), h21(id + 3.0), h21(id + 7.0)), step(0.09, min(fract(g.x), fract(g.y)))); } c = vec3(0.012); rgh = 0.035 + 0.04 * fbm(vW.xy * 1.2 + vSd.x * 50.0); bm = (vec2(vnoise(vW.xy * 1.1 + vSd.x * 77.0), vnoise(vW.xy * 1.1 + 31.0 + vSd.x * 77.0)) - 0.5) * 0.02; }
         else if (vK == 3) { float s = fract(vW.y * 14.0); vec3 k = vSd.x < 0.33 ? vec3(0.055, 0.12, 0.085) : vSd.x < 0.66 ? vec3(0.09, 0.13, 0.19) : vec3(0.25, 0.23, 0.2); float e = min(fract(vW.y / vSz.y * 2.0), 1.0 - fract(vW.y / vSz.y * 2.0)); c = k * (e < 0.06 ? 1.0 : 0.45 + 0.75 * s); rgh = 0.55; }
         else if (vK == 4) { c = vec3(0.018, 0.018, 0.02); rgh = 0.42; mtl = 0.5; if (vW.z > 0.366 && vW.z < 0.387 && vW.y < 0.879 || abs(vNw.y) < 0.1 && abs(vW.x) > vSz.x * 0.5 + 0.17 && vW.z < 0.375 && vW.y < 0.88 && dist > 0.0) { float x = abs(vW.x) > vSz.x * 0.5 + 0.175 ? vW.z : vW.x; float px = 0.115; vec2 q = vec2(fract(x / px) - 0.5, vW.y); float w = max(fwidth(x / px) * 0.7, 0.0); float bar = smoothstep(0.10 + w, 0.10 - w * 0.2, abs(q.x)); vec2 s = vec2(fract(x / (px * 2.0)) - 0.5, (q.y - 0.44) / (px * 2.0)); float ring = smoothstep(0.10 + w, 0.06, abs(length(s) - 0.40)); vec2 s2 = vec2(s.x, (q.y - 0.1) / (px * 2.0)); ring = max(ring, smoothstep(0.10 + w, 0.06, abs(length(s2) - 0.36))); float a = max(max(bar, ring), step(0.83, vW.y)); if (a < 0.45) discard; } }
         else if (vK == 5) { float h = fract(vSd.x * 91.0); vec3 k = h < 0.3 ? vec3(0.02, 0.27, 0.22) : h < 0.5 ? vec3(0.42, 0.03, 0.035) : h < 0.7 ? vec3(0.70, 0.62, 0.48) : h < 0.85 ? vec3(0.045, 0.06, 0.10) : vec3(0.62, 0.30, 0.05); float st = step(0.5, fract(vW.x * 2.2)); c = mix(k, h > 0.4 ? vec3(0.72, 0.68, 0.6) : k * 0.8, st * step(0.35, fract(vSd.x * 17.0))); if (vW.z > 1.24) { float v = abs(fract(vW.x * 4.4) - 0.5); if (vW.y < vSz.y - 0.82 + 0.16 * v) discard; } rgh = 0.9; bakedE += vec3(0.05, 0.04, 0.03) * mix(1.0, 1.6, uNight); }
         else if (vK == 6) { float h = fract(vSd.x * 57.0); c = h < 0.25 ? vec3(0.02, 0.022, 0.026) : h < 0.45 ? vec3(0.13, 0.015, 0.02) : h < 0.65 ? vec3(0.02, 0.06, 0.05) : h < 0.8 ? vec3(0.03, 0.04, 0.09) : vec3(0.5, 0.44, 0.33); rgh = 0.35; if (vW.z > 0.13) { float s = h21(vec2(vSd.x * 311.0, 2.0)); vec2 q = vec2(vW.x / 4.6 + 0.5, (vW.y - vSz.y - 0.05) / 0.42); if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && s > 0.12) { float t = texture2D(tSign, vec2(q.x, (floor(s * 24.0) + q.y) / 24.0)).r; c = mix(c, h > 0.8 ? vec3(0.03) : vec3(0.78, 0.66, 0.42), t); inner = vec3(1.0, 0.74, 0.42) * t * uNight * 1.1 * step(h, 0.8); } } }
+        else if (vK == 9) { c = vec3(0.30, 0.36, 0.37) * (0.55 + 0.45 * smoothstep(0.0, 1.0, vW.y)); rgh = 0.06; float j = abs(fract(vW.x / 1.15) - 0.5); if (abs(vNw.y) < 0.1 && j > 0.492) c *= 0.25; }
+        else if (vK == 10) { float x = vW.z > 1.36 ? vW.x : vW.z, px = 0.11, w = max(fwidth(x / px) * 0.7, 0.0); if (max(smoothstep(0.075 + w, 0.075 - w * 0.2, abs(fract(x / px) - 0.5)), step(vW.y, 0.07)) < 0.45) discard; c = vF.rgb * 0.7; rgh = 0.45; mtl = 0.3; }
+        else if (vK == 11) { c = mix(vA.rgb, vec3(dot(vA.rgb, vec3(0.3, 0.6, 0.1))), 0.32) * (0.86 + 0.22 * fbm(vWp.xy * 0.7 + vWp.z)); float j = abs(fract(vW.x / 1.3 + 0.5) - 0.5); if (j < 0.006) c *= 0.45; rgh = 0.75; }
+        else if (vK == 12) { c = vF.rgb * 0.8; rgh = 0.4; mtl = 0.35; }
+        else if (vK == 13) { float q = fract(vW.y * 18.0); c = mix(vec3(0.62, 0.62, 0.60), vF.rgb, 0.45) * (0.62 + 0.38 * smoothstep(0.0, 0.35, q)); rgh = 0.6; }
+        else if (vK == 14) { c = vF.rgb; rgh = 0.34; mtl = 0.35; }
+        else if (vK == 15) { float q = fract(vW.y / 0.52), v = fract(vW.y / 0.13); c = vF.rgb * (0.90 + 0.10 * smoothstep(0.0, 0.3, v)) * (q < 0.035 ? 0.35 : 1.0) * (0.92 + 0.12 * fbm(vW.xy * 2.0 + vSd.x * 30.0)); if (vSz.x > 3.0 && vW.y > 1.55 && vW.y < 2.0 && abs(fract(vW.x / 0.9) - 0.5) < 0.38) { c = vec3(0.02); rgh = 0.08; } else rgh = 0.5; if (vW.y < 0.05) c *= 0.3; }
+        else if (vK == 16) { c = vec3(0.55, 0.53, 0.50); vec2 q = vec2(abs(vW.x) - vSz.x * 0.3, vW.z - 0.75); inner = vec3(1.0, 0.82, 0.6) * (smoothstep(0.11, 0.08, length(q)) * 5.0 + 0.25) * uNight; }
+        else if (vK == 18) { c *= 0.92 + 0.14 * fbm(vWp.xz * 1.7 + vWp.y); if (vNw.y > 0.6) c *= vec3(0.62, 0.60, 0.57); if (abs(vNw.y) < 0.4) c *= 1.0 - 0.22 * smoothstep(0.45, 0.8, fbm(vec2((vWp.x + vWp.z) * 3.0, vWp.y * 0.6))); rgh = 0.82; }
+        else if (vK == 19) { vec2 uv = vec2(vWp.x + vWp.z, vWp.y); c *= texture(tA, vec3(uv / 3.2, 5.0)).rgb * 2.5; if (vW.y > 0.2 && vW.y < 0.70 && abs(vW.x) < vSz.x * 0.5 - 0.75) c *= 0.93; rgh = 0.8; }
         else if (vK == 7) { vec2 q = vec2(vW.x / vSz.x + 0.5, vW.y / vSz.y / 0.8); vec2 g = vec2(fract(q.x * 2.0), fract(q.y * 2.0 + 0.0)); vec2 e = min(g, 1.0 - g); float pn = min(e.x * 0.6, e.y); c = vF.rgb * (0.85 + 0.25 * fbm(vec2(vW.x * 30.0, vW.y * 2.0))) * (pn < 0.1 ? 1.0 : pn < 0.13 ? 0.45 : 0.88); if (abs(q.x - 0.5) < 0.006) c *= 0.2; rgh = 0.42; }
         float ao = vK == 1 || vK == 7 ? 0.7 : (vK == 0 && vW.z < -0.005 ? 0.6 : 1.0); bakedE = sqrt(bakedE * bakedE + uFl) * ao; lampVis = vB.a * (vW.z < -0.01 ? 0.75 : 1.0); diffuseColor.rgb = c; specOcc = clamp(dot(vB.rgb, vec3(0.3, 0.5, 0.2)) / (uAmb * 0.89), 0.05, 1.0); if (vK == 2) specOcc = sqrt(specOcc); bakedSun = mix(1.0, smoothstep(0.15, 0.85, vB.a) * (vW.z < -0.01 ? 0.8 : 1.0), smoothstep(uFar * 0.72, uFar * 0.95, dist)); }`,
     rough: 'roughnessFactor = rgh;', normal: 'if (vK == 2) normal = normalize(normal + vec3(bm, 0.0));',
-    emissive: 'metalnessFactor = mtl; if (vK == 2) { float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0); totalEmissiveRadiance += inner * (1.0 - fr) * mix(0.8, int(vA.a + 0.5) == 4 ? 1.7 : 2.1, uNight); } if (vK == 6) totalEmissiveRadiance += inner;',
+    emissive: 'metalnessFactor = mtl; if (vK == 2) { float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0); totalEmissiveRadiance += inner * (1.0 - fr) * mix(0.8, int(vA.a + 0.5) == 4 ? 1.7 : 2.1, uNight); } if (vK == 6 || vK == 16) totalEmissiveRadiance += inner;',
   }, { tSign: { value: signs() } });
 }
