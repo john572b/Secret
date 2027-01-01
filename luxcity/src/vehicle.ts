@@ -24,6 +24,9 @@ export const REST = 0.32, SAG = 0.105;                    // débattement au rep
 const GRIP = [0.95, 1, 0.9, 0.95, 0.6, 0.55, 0.35];
 function grip(c: Contact, wet: number): number { return (GRIP[c.s] ?? 0.9) * (1 - 0.3 * wet); }
 
+export interface Impact { x: number; y: number; z: number; nx: number; nz: number; v: number; r: number }
+export interface Degats { av: number; ar: number; g: number; d: number; moteur: number; tire: number }
+
 export class Vehicle {
   readonly spec: Spec;
   readonly world: Phys;
@@ -35,8 +38,12 @@ export class Vehicle {
   power = 0;                                              // −1..1 : récupération ou puissance délivrée
   onRoad = false;
   crash = 0;                                              // impulsion du dernier choc, pour le son
+  /** Chocs de la dernière image, dans le repère du véhicule : point (m, sol = 0), normale vers l'intérieur, vitesse (m/s), rayon de l'obstacle (0 : mur plat). Vidé par le rendu. */
+  impacts: Impact[] = [];
+  /** Dégâts de 0 (neuf) à 1 : avant, arrière, gauche, droite, moteur, et direction faussée (rad). */
+  degats: Degats = { av: 0, ar: 0, g: 0, d: 0, moteur: 0, tire: 0 };
   lost = false;                                           // aucune donnée sous le véhicule
-  private I: V3; private k: number; private rest = REST; private travel = 0.24;
+  readonly I: V3; private k: number; private rest = REST; private travel = 0.24;
 
   constructor(world: Phys, spec: Spec) {
     this.world = world; this.spec = spec;
@@ -55,6 +62,17 @@ export class Vehicle {
   }
   get speed(): number { const f = this.rot(0, 0, -1); return this.v[0] * f[0] + this.v[1] * f[1] + this.v[2] * f[2]; }
   get heading(): number { const f = this.rot(0, 0, -1); return Math.atan2(f[0], -f[2]); }   // 0 = nord, sens horaire
+
+  repare(): void { this.degats = { av: 0, ar: 0, g: 0, d: 0, moteur: 0, tire: 0 }; this.impacts.length = 0; }
+  /** Enregistre un choc au point monde (cx, cz), à la hauteur h ; (nx, nz) pointe vers la voiture. */
+  impact(cx: number, h: number, cz: number, nx: number, nz: number, v: number, r = 0): void {
+    if (v < 1.5) return; const S = this.spec, R = this.rot(1, 0, 0), B = this.rot(0, 0, 1), dx = cx - this.p[0], dz = cz - this.p[2], x = dx * R[0] + dz * R[2], z = dx * B[0] + dz * B[2], a = nx * R[0] + nz * R[2], b = nx * B[0] + nz * B[2], l = Math.hypot(a, b) || 1;
+    if (this.impacts.length < 12) this.impacts.push({ x, y: h, z, nx: a / l, nz: b / l, v, r });
+    const g = Math.min(1, (Math.max(0, v - 3) / 20) ** 1.25), D = this.degats, k = b / l, c = a / l; if (!g) return;
+    if (k > 0.35) { D.av = Math.min(1, D.av + g * k); D.moteur = Math.min(1, D.moteur + Math.max(0, g - 0.12) * k); } else if (k < -0.35) D.ar = Math.min(1, D.ar - g * k);
+    if (c > 0.35) D.g = Math.min(1, D.g + g * c); else if (c < -0.35) D.d = Math.min(1, D.d - g * c);
+    if (Math.abs(Math.abs(z) - S.wheelbase / 2) < 0.9 && z < 0 || k > 0.35) D.tire = Math.max(-0.035, Math.min(0.035, D.tire + (x > 0 ? 1 : -1) * g * 0.03 * Math.min(1, Math.abs(x) * 2)));
+  }
 
   place(E: number, N: number, z: number, heading: number): void {
     const c = newContact();
@@ -79,7 +97,7 @@ export class Vehicle {
     const v = this.v, w = this.w, p = this.p;
     const vf = v[0] * fx + v[1] * fy + v[2] * fz, sp = Math.hypot(v[0], v[1], v[2]);
     // direction progressive : braquage réduit avec la vitesse
-    const lim = S.steerMax / (1 + (sp / 17) ** 1.7), tgt = Math.max(-1, Math.min(1, inp.steer)) * lim;
+    const lim = S.steerMax / (1 + (sp / 17) ** 1.7), tgt = Math.max(-1, Math.min(1, inp.steer)) * lim + this.degats.tire * Math.min(1, sp / 5);
     const rate = (Math.abs(tgt) < Math.abs(this.steer) ? 3.2 : 1.9) * dt;
     this.steer += Math.max(-rate, Math.min(rate, tgt - this.steer));
     // chaîne cinématique
@@ -99,7 +117,7 @@ export class Vehicle {
     }
     if (this.rpm > S.redline || (inp.reverse && (S.launch ? Math.abs(vf) > 9 : this.rpm > 2400))) tq = 0;
     if (S.vmax && vf > S.vmax - 0.3) tq *= Math.max(0, S.vmax + 0.7 - vf);
-    const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88;
+    const eng = (this.shift > 0 ? 0 : inp.throttle * Math.max(0, tq)) * ratio * 0.88 * (1 - 0.62 * this.degats.moteur);
     const engBrk = inp.throttle > 0.02 ? 0 : S.regen * S.radius * Math.min(1, Math.abs(vf) / 3);          // couple de récupération aux roues motrices
     this.power = inp.throttle > 0.02 ? Math.max(0, tq) * inp.throttle * this.rpm / 9549 / S.kw : S.launch ? 0 : -engBrk / S.radius * Math.abs(vf) / (S.kw * 1e3);
     this.throttle = inp.throttle; this.braking = inp.brake > 0.02 || (!S.launch && engBrk > 0 && Math.abs(vf) > 5);
@@ -206,7 +224,7 @@ export class Vehicle {
     if (this.lost) { v[0] = v[1] = v[2] = 0; w[0] = w[1] = w[2] = 0; }
   }
 
-  private impulse(rx: number, ry: number, rz: number, nx: number, ny: number, nz: number, pen: number, mu: number, rest: number): void {
+  private impulse(rx: number, ry: number, rz: number, nx: number, ny: number, nz: number, pen: number, mu: number, rest: number, r = 0): void {
     const v = this.v, w = this.w, im = 1 / this.spec.mass, ii = 1 / this.I[1];
     const vx = v[0] + w[1] * rz - w[2] * ry, vy = v[1] + w[2] * rx - w[0] * rz, vz = v[2] + w[0] * ry - w[1] * rx;
     const vn = vx * nx + vy * ny + vz * nz;
@@ -220,7 +238,7 @@ export class Vehicle {
     const jx = nx * j + tx * jt, jy = ny * j + ty * jt, jz = nz * j + tz * jt;
     v[0] += jx * im; v[1] += jy * im; v[2] += jz * im;
     w[0] += (ry * jz - rz * jy) * ii; w[1] += (rz * jx - rx * jz) * ii; w[2] += (rx * jy - ry * jx) * ii;
-    this.crash = Math.max(this.crash, -vn);
+    this.crash = Math.max(this.crash, -vn); if (ny === 0 && vn < -1.5) this.impact(this.p[0] + rx, 0.5, this.p[2] + rz, nx, nz, -vn, r);
   }
 
   /** Caisse contre le sol : huit coins. */
@@ -242,7 +260,7 @@ export class Vehicle {
     const S = this.spec, rad = S.width / 2 - 0.02, y = this.p[1] - S.cgH;
     for (const k of [-1, 0, 1]) {
       const o = this.rot(0, 0, k * (S.len / 2 - rad)), x = this.p[0] + o[0], z = this.p[2] + o[2];
-      this.world.walls(x, -z, rad, y, (nx, nz, pen, cx, cz) => this.impulse(cx - this.p[0], 0, cz - this.p[2], nx, 0, nz, pen, 0.3, 0.15));
+      this.world.walls(x, -z, rad, y, (nx, nz, pen, cx, cz, r = 0) => this.impulse(cx - this.p[0], 0, cz - this.p[2], nx, 0, nz, pen, 0.3, 0.15, r));
     }
   }
 
@@ -256,7 +274,7 @@ export class Vehicle {
     if (d === 0) { nx = a > 0 ? -1 : 1; nz = 0; } else { nx /= d; nz /= d; }
     const wx = R[0] * nx + B[0] * nz, wz = R[2] * nx + B[2] * nz, l = Math.hypot(wx, wz) || 1;
     this.v[0] -= vE; this.v[2] += vN;
-    this.impulse(R[0] * ca + B[0] * cb, 0, R[2] * ca + B[2] * cb, wx / l, 0, wz / l, rad - d, 0.3, 0.1);
+    this.impulse(R[0] * ca + B[0] * cb, 0, R[2] * ca + B[2] * cb, wx / l, 0, wz / l, rad - d, 0.3, 0.1, rad);
     this.v[0] += vE; this.v[2] -= vN;
     return true;
   }

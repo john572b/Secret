@@ -2,9 +2,11 @@
 from bolides_base import *
 from bolides_def import MODELES
 def faire(a):
-    nm, near = a; np.seterr(all='ignore'); c = MODELES[nm]; R = batir(nm, c, near); o = {}
+    nm, near = a; np.seterr(all='ignore'); c = MODELES[nm]; o = {}
+    try: R = batir(nm, c, near)
+    except Exception as e: import traceback; print('ÉCHEC', nm, traceback.format_exc()[-900:], flush=True); raise
     for k, (P, N, C) in R.items():
-        P, N, C = alleger(P, N, C, dict(body=34000, glass=4000, wheel=1500, cab=9000)[k] if near else 3600, .0015 if near else .02); P = P.copy()
+        P, N, C = alleger(P, N, C, dict(body=44000, glass=3600, wheel=2600, cab=9000)[k] if near else 3600, .0015 if near else .02); P = P.copy()
         if k != 'wheel': P[:, 1] -= c['wb'] / 2
         o[f'{nm}_{k if near else "far"}'] = (P.astype('f4'), N.astype('f4'), C.astype('f4'))
     return nm, near, o

@@ -52,8 +52,16 @@ Flèches ou ZQSD, Espace (frein à main), C (caméra), R (remettre sur la route)
 
 `wrangler.jsonc` prépare un hébergement statique sur Cloudflare. Rien n'est déployé.
 
+## Chocs
+
+- `src/chocs.ts` : le mobilier léger (poubelles, bancs, panneaux, bornes, vélos, feux…) a une masse et une tenue au sol ; au-delà, il est arraché et devient un corps rigide. Il revient à sa place quand on s'éloigne de 260 m. Mâts, lampadaires, arbres et abribus restent plantés.
+- `src/vehicle.ts` : chaque choc est enregistré (point, normale, vitesse) et use l'avant, l'arrière, les flancs, le moteur et la direction. La voiture perd de la puissance et tire d'un côté, mais roule toujours.
+- `src/degats.ts` : tôle froissée sommet par sommet, vitres fêlées, éclats, étincelles et fumée. « R » ou « Réparer » dans Pause remet à neuf.
+- `pipeline/mobilier.py` : tous les modèles de mobilier, en version proche et lointaine.
+
 ## Limites connues
 
+- Seule la voiture conduite se déforme : les voitures du trafic et les voitures garées, non. Les murs et les bâtiments ne s'abîment pas. Les valeurs de masse, de tenue et de déformation sont réglées à l'œil, pas mesurées.
 - Quatre ambiances fixes, sans cycle jour/nuit continu : la lumière de chacune est précalculée.
 - Les reflets au sol ne montrent que ce qui est visible à l'image.
 - Style, fenêtres, balcons, teintes de façades, enseignes et intérieurs des immeubles ordinaires sont imaginés (voir `SOURCES.md`).

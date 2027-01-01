@@ -41,35 +41,15 @@ def light(name, P, N, C, tgt):
 light('car_shade', A['body_P'], A['body_N'], A['body_C'], 14000)
 R = np.load(D + 'rues.npz')
 for k in sorted({n[:-2] for n in R.files}):
-    if not (len(k) == 5 and k[:3] == 'car'): put(k, *(R[f'{k}_{c}'] for c in 'PNC'))
+    if not (len(k) == 5 and k[:3] == 'car') and k in ('basket', 'statue') or k[:3] == 'ped': put(k, *(R[f'{k}_{c}'] for c in 'PNC'))
 # --- Poly Haven
 def ph(m, name, sel=None, dec=1, col=None, scale=1):
     reset(); bpy.ops.import_scene.gltf(filepath=f'{S}mod/{m}/{m}.gltf'); q = [o for o in bpy.data.objects if o.type == 'MESH' and (sel is None or sel(o.name))]; IM.clear(); P, N, C = arrays(q, col or (lambda m, o: (W4, .6, 0, 0, 0)), dec=dec, tex=None if col else img); put(name, P * scale, N, C)
 iron = lambda m, o: (np.array([1., .72, .38]), .3, 0, .22, 0) if 'bulb' in m.lower() else ((W4 * .5, .1, 0, 0, 0) if 'glass' in m.lower() else (np.array([.012, .016, .016]), .42, .6, 0, 0))
 ph('street_lamp_01', 'lantern0', dec=.35, col=iron); ph('street_lamp_01', 'lantern1', dec=.05, col=iron); ph('outdoor_table_chair_set_01', 'table0', dec=.5); ph('outdoor_table_chair_set_01', 'table1', dec=.08); ph('modular_street_seating', 'seat_raw', sel=lambda n: n in ('seat', 'seat_back', 'legs_double')); ph('planter_box_01', 'planter', dec=.12)
-# --- modèles maison
-IR, ZN, WD = srgb('#23282a'), srgb('#8d9296'), srgb('#8a5a35')
-G = Geo(); G.lathe([0, 0, 0], [(.13, 0), (.13, .9), (.085, 1.0), (.055, 7.6), (0, 7.62)], L['metal'], IR, 10, .45); a = np.linspace(0, 1, 8); pts = [(0 + 1.75 * t, 7.3 + .75 * math.sin(t * 1.5)) for t in a]
-for (x0, z0), (x1, z1) in zip(pts[:-1], pts[1:]): d = np.array([x1 - x0, 0, z1 - z0]) / 2; n = np.array([-d[2], 0, d[0]]) / np.linalg.norm(d); G.box([(x0 + x1) / 2 - n[0] * .035, 0, (z0 + z1) / 2 - n[2] * .035], d, [0, .035, 0], n * .07, L['metal'], IR, .45)
-G.box([2.05, 0, 7.98], [.42, 0, 0], [0, .15, 0], [0, 0, .09], L['metal'], IR, .4); geo('mast', G)
-G = Geo(); G.lathe([0, 0, 0], [(.10, 0), (.10, .12), (.075, .16), (.07, .82), (.095, .86), (.095, .93), (.05, 1.0), (0, 1.02)], L['metal'], IR, 12, .45); geo('bollard', G)
-G = Geo(); G.lathe([0, 0, 0], [(.2, 0), (.22, .1), (.24, .85), (.26, .87), (.26, .92), (.1, 1.0), (0, 1.0)], L['metal'], srgb('#3a4144'), 14, .5); geo('bin', G)
-G = Geo(); G.lathe([0, 0, 0], [(.28, 0), (.28, .07), (.03, .1), (.025, 2.55), (0, 2.6)], L['metal'], srgb('#7a5636'), 8, .5); m0 = G.merged(); c = []; seg = 8
-for i in range(seg): a0, a1 = (i + .0) / seg * 2 * math.pi, (i + 1) / seg * 2 * math.pi; e = lambda a, r, z: np.array([r * math.cos(a), r * math.sin(a), z]); c += [(e(a0, 1.75, 2.12), e(a1, 1.75, 2.12), e(a0, 0, 2.62)), (e(a0, 0, 2.60), e(a1, 1.75, 2.10), e(a0, 1.75, 2.10)), (e(a0, 1.75, 1.93), e(a1, 1.75, 1.93), e(a1, 1.75, 2.12)), (e(a0, 1.75, 1.93), e(a1, 1.75, 2.12), e(a0, 1.75, 2.12))]
-P2 = np.array(c).reshape(-1, 3); n = np.repeat(np.cross(P2[1::3] - P2[::3], P2[2::3] - P2[::3]), 3, 0); n /= np.linalg.norm(n, axis=1, keepdims=True); C2 = np.tile([1, 1, 1, .9, 0, 0, 1, 0], (len(P2), 1)); i = m0['I']; C1 = np.c_[m0['C'][i], np.tile([.3, 0, 0, 0], (len(i), 1))]; put('parasol', np.concatenate([m0['P'][i], P2]), np.concatenate([m0['N'][i], n]), np.concatenate([C1, C2]).astype('f8'))
-def lights(G, x, y, z, d, on):
-    G.box([x, y, z], [.13, 0, 0], [0, .15, 0], [0, 0, .86], L['metal'], srgb('#17191a'), .5); out = []
-    for k, col in enumerate(('#19e08a', '#ffab1f', '#ff2a1c')):
-        o = np.array([x + d * .13, y, z + .15 + k * .28]); a = np.arange(13) / 12 * 2 * math.pi; ring = np.stack([0 * a + .012 * d, .095 * np.cos(a), .095 * np.sin(a)], -1) + o; out += [([o + [.012 * d, 0, 0], ring[j], ring[j + 1]], srgb(col) * (1 if k == on else .06), .55 if k == on else 0) for j in range(12)]; [G.quad(o + [0, .11 * math.cos(p), .11 * math.sin(p)], o + [.16 * d, .11 * math.cos(p), .11 * math.sin(p)], o + [.16 * d, .11 * math.cos(q), .11 * math.sin(q)], o + [0, .11 * math.cos(q), .11 * math.sin(q)], L['metal'], srgb('#101112')) for p, q in zip(np.linspace(.0, math.pi, 7)[:-1], np.linspace(.0, math.pi, 7)[1:])]
-    return out
-for on, nm in ((0, 'signal_g'), (2, 'signal_r')):
-    G = Geo(); G.lathe([0, 0, 0], [(.09, 0), (.09, .3), (.055, .35), (.055, 3.4), (0, 3.42)], L['metal'], srgb('#8b9093'), 10, .5); T = lights(G, .1, 0, 2.35, 1, on); m = G.merged(); i = m['I']; mt = np.where(m['M'] == L['metal'], .5, 0.); C = np.c_[m['C'][:, :3], m['C'][:, 3], mt, 0 * mt, 0 * mt, 0 * mt][i]; P3 = np.array([t[0] for t in T]).reshape(-1, 3); put(nm, np.concatenate([m['P'][i], P3]), np.concatenate([m['N'][i], np.tile([1., 0, 0], (len(P3), 1))]), np.concatenate([C, np.repeat([[*t[1], .3, 0, t[2], 0, 0] for t in T], 3, 0)]))
-# banc : lattes et piètement
-G = Geo()
-for k in range(4): G.box([-.19 + k * .125, 0, .43], [.05, 0, 0], [0, .9, 0], [0, 0, .035], L['ashlar'], WD, .6)
-for k in range(3): G.box([-.27 - k * .035, 0, .56 + k * .12], [.016, 0, 0], [0, .9, 0], [0, 0, .09], L['ashlar'], WD, .6)
-for y in (-.7, .7): G.box([-.03, y, 0], [.2, 0, 0], [0, .03, 0], [0, 0, .43], L['metal'], IR, .5); G.box([-.3, y, .4], [.02, 0, 0], [0, .03, 0], [0, 0, .5], L['metal'], IR, .5)
-geo('bench', G)
+# --- mobilier urbain (mobilier.py), deux niveaux de détail
+from mobilier import tout
+for k, v in tout().items(): put(k, *v)
 from rame import rame; put('tram', *rame())
 from s16_autos import loin; K.update(loin())                   # voitures de prestige vues de loin
 B = bytearray(); J = {}

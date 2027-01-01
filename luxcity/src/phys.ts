@@ -8,7 +8,7 @@ export class Phys {
   constructor(w: World) {
     this.H = w; this.idx = w.idx; this.PD = w.idx.pdecks.map((d) => ({ d, b: bounds(d.out[0]), rb: d.road.map((q) => bounds(q[0])) })); const S = this.S = w.walls, n = S.length / 5; this.zb = new Float32Array(n);
     for (let i = 0; i < n; i++) { const a = S[i * 5], b = S[i * 5 + 1], c = S[i * 5 + 2], d = S[i * 5 + 3]; this.zb[i] = Math.max(w.ground(a, -b), w.ground(c, -d)); const L = Math.hypot(c - a, d - b), m = Math.max(1, Math.ceil(L / 3)); const seen = new Set<number>(); for (let k = 0; k <= m; k++) { const x = a + (c - a) * k / m, y = b + (d - b) * k / m; for (const [p, q] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) seen.add(this.key(x + p, y + q)); } for (const k of seen) { const g = this.grid.get(k); if (g) g.push(i); else this.grid.set(k, [i]); } }
-    const P = w.props, R: Record<number, number> = { 0: 0.14, 1: 0.2, 3: 0.11, 6: 0.1, 7: 0.27, 2: 0.4, 4: 0.6 };
+    const P = w.props, R: Record<number, number> = { 0: 0.14, 1: 0.2, 25: 0.9 };                // le mobilier léger est dans chocs.ts : il s'arrache
     for (let i = 0; i < P.length; i += 7) if (P[i] === 8) { const a = P[i + 4]; for (const k of [-1.25, 0, 1.25]) this.pole(P[i + 1] + Math.cos(a) * k, P[i + 2] + Math.sin(a) * k, P[i + 3], 0.92); } else if (R[P[i]]) this.pole(P[i + 1], P[i + 2], P[i + 3], R[P[i]]);
     const T = w.trees; for (let i = 0; i < T.length; i += 7) if (T[i + 5] !== 3) this.pole(T[i], T[i + 1], T[i + 2], Math.min(0.5, 0.1 + T[i + 3] * 0.014));
   }
@@ -36,7 +36,7 @@ export class Phys {
     for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) { if (!a && !b || !gone(a, b) || a && b && (gone(a, 0) || gone(0, b))) continue; const dx = a < 0 ? u : a > 0 ? u - 100 : 0, dy = b < 0 ? v : b > 0 ? v - 100 : 0, d = Math.hypot(dx, dy), pen = m + r - d; if (pen > 0 && d > 1e-5) f(dx / d, -dy / d, pen, x - dx / d * r, -(N - dy / d * r)); }
   }
   /** Pousse un disque hors des murs, poteaux et parapets ; `f` reçoit la normale (x est, z sud), la pénétration et le point. */
-  walls(x: number, N: number, r: number, y: number, f: (nx: number, nz: number, pen: number, cx: number, cz: number) => void): void {
+  walls(x: number, N: number, r: number, y: number, f: (nx: number, nz: number, pen: number, cx: number, cz: number, r?: number) => void): void {
     const d = this.deck(x, N, y + 0.3), S = this.S;
     this.edge(x, N, r, f);                                     // aussi sur les ponts : certains sortent de la zone
     if (d && d.p) { for (const o of d.p.out) for (let i = 0; i + 1 < o.length; i++) { const p = o[i], q = o[i + 1]; if (p[2]) continue; const ex = q[0] - p[0], ey = q[1] - p[1], L = ex * ex + ey * ey; if (L < 1e-6) continue; const t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (N - p[1]) * ey) / L)), dx = x - p[0] - ex * t, dy = N - p[1] - ey * t, e = Math.hypot(dx, dy), pen = r + 0.3 - e; if (pen > 0 && e > 1e-5) f(dx / e, -dy / e, pen, x - dx / e * r, -(N - dy / e * r)); } return; }
@@ -46,7 +46,7 @@ export class Phys {
       const k = i * 5, w = S[k + 4], zb = this.zb[i]; if (w === 2) continue; if (w ? y > zb + 1.1 || y < zb - 4 : y > zb + 30 || y < zb - 6) continue;
       const a = S[k], b = S[k + 1], ex = S[k + 2] - a, ey = S[k + 3] - b, L2 = ex * ex + ey * ey; if (L2 < 1e-6) continue; const t = Math.max(0, Math.min(1, ((x - a) * ex + (N - b) * ey) / L2)), px = a + ex * t, py = b + ey * t, dx = x - px, dy = N - py, q = Math.hypot(dx, dy), R = r + (w ? 0.3 : 0.05); if (q < R && q > 1e-5) f(dx / q, -dy / q, R - q, px, -py);
     }
-    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const h = this.poles.get(this.key(x + i * 2.2, N + j * 2.2)); if (!h || (i && this.key(x + i * 2.2, N) === this.key(x, N)) || (j && this.key(x, N + j * 2.2) === this.key(x, N))) continue; for (const o of h) { const P = this.PO, dx = x - P[o], dy = N - P[o + 1], R = r + P[o + 3], q = Math.hypot(dx, dy); if (q < R && q > 1e-5 && Math.abs(P[o + 2] - y) < 3) f(dx / q, -dy / q, R - q, P[o] + dx / q * P[o + 3], -(P[o + 1] + dy / q * P[o + 3])); } }
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const h = this.poles.get(this.key(x + i * 2.2, N + j * 2.2)); if (!h || (i && this.key(x + i * 2.2, N) === this.key(x, N)) || (j && this.key(x, N + j * 2.2) === this.key(x, N))) continue; for (const o of h) { const P = this.PO, dx = x - P[o], dy = N - P[o + 1], R = r + P[o + 3], q = Math.hypot(dx, dy); if (q < R && q > 1e-5 && Math.abs(P[o + 2] - y) < 3) f(dx / q, -dy / q, R - q, P[o] + dx / q * P[o + 3], -(P[o + 1] + dy / q * P[o + 3]), P[o + 3]); } }
   }
   /** Distance libre pour la caméra : trois rayons parallèles, pour ne pas raser un mur. */
   clear(x: number, N: number, dx: number, dN: number, L: number, y: number): number { let b = L; for (const o of [-0.35, 0, 0.35]) b = Math.min(b, this.free(x + dN * o, N - dx * o, dx, dN, L, y)); return b; }

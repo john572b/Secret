@@ -16,6 +16,13 @@ export class Sound {
   }
   setVolume(v: number): void { this.volume = v; if (this.c) this.master.gain.setTargetAtTime(v, this.c.currentTime, 0.05); }
   pause(p: boolean): void { if (this.c) void (p ? this.c.suspend() : this.c.resume()); }
+  /** Bruit d'un objet ou de la tôle : souffle bref filtré et quelques partiels métalliques. */
+  choc(son: 'tole' | 'plastique' | 'beton' | 'verre' | 'mur', f: number): void {
+    const c = this.c; if (!c || c.state !== 'running' || c.currentTime < this.tc) return; const t = c.currentTime, A = Math.min(0.8, 0.08 + f * 0.05), [type, fq, q, d, part] = ({ tole: ['bandpass', 900, 0.8, 0.16, [523, 811, 1190, 1742]], plastique: ['bandpass', 420, 0.9, 0.12, [190, 268]], beton: ['lowpass', 480, 0.7, 0.14, []], verre: ['highpass', 3600, 0.6, 0.34, [3100, 4270, 5630]], mur: ['lowpass', 620, 0.8, 0.30, [88, 131, 214]] } as Record<string, [BiquadFilterType, number, number, number, number[]]>)[son]; this.tc = t + 0.025;
+    const s = c.createBufferSource(), b = c.createBuffer(1, Math.ceil(c.sampleRate * d * 2), c.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.exp(-i / c.sampleRate / d * 4) * (son === 'verre' ? (Math.random() < 0.3 ? 1 : 0.15) : 1); s.buffer = b; const l = c.createBiquadFilter(), g = c.createGain(); l.type = type; l.frequency.value = fq * (0.85 + Math.random() * 0.3); l.Q.value = q; g.gain.value = A * (son === 'verre' ? 0.5 : 1); s.connect(l).connect(g).connect(this.master); s.start(t);
+    for (const p of part) { const o = c.createOscillator(), a = c.createGain(); o.frequency.value = p * (0.94 + Math.random() * 0.12); a.gain.setValueAtTime(A * 0.13, t); a.gain.exponentialRampToValueAtTime(0.0001, t + d * 1.8); o.connect(a).connect(this.master); o.start(t); o.stop(t + d * 1.9); }
+  }
+  private tc = 0;
   update(rpm: number, load: number, speed: number, slip: number, loose: boolean, rain: number, inside: boolean, horn: boolean, crash: number, blink: boolean, night: number): void {
     const c = this.c; if (!c || c.state !== 'running') return; const t = c.currentTime, S = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k), v = Math.abs(speed), m = inside ? 0.55 : 1;
     const f = 38 + rpm / 60; for (const o of this.osc) S(o.frequency, f * (o as OscillatorNode & { m: number }).m, 0.03);
