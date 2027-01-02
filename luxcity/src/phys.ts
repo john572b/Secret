@@ -4,14 +4,16 @@ export interface Contact { z: number; road: boolean; s: number }
 export const newContact = (): Contact => ({ z: 0, road: false, s: 0 });
 const C = 8, W = 1200, OX = 2040, OY = 4600;
 export class Phys {
-  private PD: { d: PDeck; b: [number, number, number, number]; rb: [number, number, number, number][] }[]; readonly idx: Index; private H: World; private grid = new Map<number, number[]>(); private S: Float32Array; private zb: Float32Array; private poles = new Map<number, number[]>(); private PO: number[] = [];
+  private PD: { d: PDeck; b: [number, number, number, number]; rb: [number, number, number, number][] }[]; readonly idx: Index; private H: World; private grid = new Map<number, number[]>(); private S: Float32Array; private zb: Float32Array; private poles = new Map<number, number[]>(); private PO: number[] = []; private gar = new Map<number, number>();
   constructor(w: World) {
     this.H = w; this.idx = w.idx; this.PD = w.idx.pdecks.map((d) => ({ d, b: bounds(d.out[0]), rb: d.road.map((q) => bounds(q[0])) })); const S = this.S = w.walls, n = S.length / 5; this.zb = new Float32Array(n);
     for (let i = 0; i < n; i++) { const a = S[i * 5], b = S[i * 5 + 1], c = S[i * 5 + 2], d = S[i * 5 + 3]; this.zb[i] = Math.max(w.ground(a, -b), w.ground(c, -d)); const L = Math.hypot(c - a, d - b), m = Math.max(1, Math.ceil(L / 3)); const seen = new Set<number>(); for (let k = 0; k <= m; k++) { const x = a + (c - a) * k / m, y = b + (d - b) * k / m; for (const [p, q] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) seen.add(this.key(x + p, y + q)); } for (const k of seen) { const g = this.grid.get(k); if (g) g.push(i); else this.grid.set(k, [i]); } }
     const P = w.props, R: Record<number, number> = { 0: 0.14, 1: 0.2, 25: 0.9 };                // le mobilier léger est dans chocs.ts : il s'arrache
-    for (let i = 0; i < P.length; i += 7) if (P[i] === 8) { const a = P[i + 4]; for (const k of [-1.25, 0, 1.25]) this.pole(P[i + 1] + Math.cos(a) * k, P[i + 2] + Math.sin(a) * k, P[i + 3], 0.92); } else if (R[P[i]]) this.pole(P[i + 1], P[i + 2], P[i + 3], R[P[i]]);
+    for (let i = 0; i < P.length; i += 7) if (P[i] === 8) { const a = P[i + 4]; this.gar.set(i, this.PO.length); for (const k of [-1.25, 0, 1.25]) this.pole(P[i + 1] + Math.cos(a) * k, P[i + 2] + Math.sin(a) * k, P[i + 3], 0.92); } else if (R[P[i]]) this.pole(P[i + 1], P[i + 2], P[i + 3], R[P[i]]);
     const T = w.trees; for (let i = 0; i < T.length; i += 7) if (T[i + 5] !== 3) this.pole(T[i], T[i + 1], T[i + 2], Math.min(0.5, 0.1 + T[i + 3] * 0.014));
   }
+  /** Voiture garée (rang dans le mobilier) : obstacle fixe, ou non quand carambole.ts s'en occupe. */
+  garee(i: number, fixe: boolean): void { const o = this.gar.get(i); if (o !== undefined) for (let k = 0; k < 3; k++) this.PO[o + k * 4 + 3] = fixe ? 0.92 : -9; }
   private key(x: number, y: number): number { return Math.floor((y + OY) / C) * W + Math.floor((x + OX) / C); }
   private pole(x: number, y: number, z: number, r: number): void { const i = this.PO.length; this.PO.push(x, y, z, r); const k = this.key(x, y), g = this.poles.get(k); if (g) g.push(i); else this.poles.set(k, [i]); }
   /** Tablier le plus haut sous le point, sans dépasser `y`, ou null. */
